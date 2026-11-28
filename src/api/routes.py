@@ -120,6 +120,13 @@ def _run_legacy(question: str, assistant_name: str) -> AskResponse:
         if isinstance(ret, dict)
         else (list(ret) if isinstance(ret, list) else [])
     )
+    gen = generate_answer(question, chunks, assistant_name=assistant_name)
+    ans = gen.get("answer", "") if isinstance(gen, dict) else str(gen)
+    return AskResponse(
+        answer=ans,
+        sources=chunks if isinstance(chunks, list) else [],
+        source_type="hybrid",
+    )
 
 async def _answer(req: AskRequest, manager: Any = connector_manager) -> AskResponse:
     llm = create_llm()
@@ -136,13 +143,6 @@ async def _answer(req: AskRequest, manager: Any = connector_manager) -> AskRespo
         sources = []
     grounded = await asyncio.to_thread(llm.generate, f"Question: {req.question}\nPublic sources: {json.dumps(sources)}")
     return AskResponse(answer=grounded, sources=sources, source_type="web" if sources else "hybrid")
-    gen = generate_answer(question, chunks, assistant_name=assistant_name)
-    ans = gen.get("answer", "") if isinstance(gen, dict) else str(gen)
-    return AskResponse(
-        answer=ans,
-        sources=chunks if isinstance(chunks, list) else [],
-        source_type="hybrid",
-    )
 
 
 @router.get("/health")

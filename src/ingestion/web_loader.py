@@ -11,7 +11,6 @@ only the main article — exactly what a RAG chunker wants.
 """
 import requests
 import trafilatura
-from dataclasses import dataclass
 from src.ingestion.pdf_loader import Page
 from src.utils.logger import setup_logger
 

@@ -1,6 +1,9 @@
 """Evaluate retrieval and generation quality against a checked-in golden set."""
 from __future__ import annotations
-import argparse, json, re, sys
+import argparse
+import json
+import re
+import sys
 from pathlib import Path
 from typing import Any
 import requests

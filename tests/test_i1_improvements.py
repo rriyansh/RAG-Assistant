@@ -1,4 +1,4 @@
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from src.retrieval.retriever import RetrievedChunk
 from src.retrieval.hybrid_retriever import _rerank
 from src.generation.prompt_builder import build_prompt

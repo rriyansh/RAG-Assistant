@@ -1,5 +1,6 @@
 from pathlib import Path
-import os, sqlite3
+import os
+import sqlite3
 
 STUDIO_DB = Path("data/studio.sqlite3")
 

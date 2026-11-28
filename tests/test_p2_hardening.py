@@ -1,8 +1,7 @@
-import os
 from pathlib import Path
 from unittest.mock import Mock, patch
 from src.ingestion.cleaner import clean_text
-from src.api.studio import database, STUDIO_DB
+from src.api.studio import database
 from src.llm.provider import LLMProvider
 
 def test_cleaner_preserves_unicode_and_removes_controls():

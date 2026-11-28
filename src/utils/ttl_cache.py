@@ -1,5 +1,6 @@
 from __future__ import annotations
-import threading, time
+import threading
+import time
 from typing import Generic, TypeVar
 T = TypeVar("T")
 
