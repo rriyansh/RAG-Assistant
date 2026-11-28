@@ -13,7 +13,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: pytest tests/
       - run: ruff check src tests scripts
-      - run: mypy src --ignore-missing-imports
+      - run: mypy --explicit-package-bases src --ignore-missing-imports
   frontend:
     runs-on: ubuntu-latest
     steps:
