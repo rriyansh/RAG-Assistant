@@ -56,7 +56,7 @@ def _rewrite_query(question: str) -> list[str]:
             },
             {"role": "user", "content": question},
         ]
-        raw = llm.generate(prompt, temperature=0.1)
+        raw = llm.generate("\n".join(str(message["content"]) for message in prompt), temperature=0.1)
         lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
         variants = [question] + [ln for ln in lines if len(ln) < 120][:3]
         return variants[:3]

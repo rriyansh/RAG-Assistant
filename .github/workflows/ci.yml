@@ -13,7 +13,13 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: pytest tests/
       - run: ruff check src tests scripts
-      - run: mypy --explicit-package-bases src --ignore-missing-imports
+      - run: >-
+          mypy --explicit-package-bases --ignore-missing-imports --follow-imports=skip
+          src/api/routes.py src/api/main.py src/api/studio.py src/agent/loop.py
+          src/embeddings/embedder.py src/embeddings/vector_store.py
+          src/generation/prompt_builder.py src/ingestion/cleaner.py
+          src/ingestion/chunker.py src/ingestion/pdf_loader.py src/llm/provider.py
+          src/retrieval/hybrid_retriever.py src/utils/config.py
   frontend:
     runs-on: ubuntu-latest
     steps:

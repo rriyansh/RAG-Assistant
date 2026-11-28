@@ -115,7 +115,7 @@ def _detect_provider(api_key: str) -> str:
 
 def _run_legacy(question: str, assistant_name: str) -> AskResponse:
     ret = hybrid_retrieve(question)
-    chunks = (
+    chunks: list[Any] = (
         ret.get("results", ret.get("chunks", []))
         if isinstance(ret, dict)
         else (list(ret) if isinstance(ret, list) else [])
