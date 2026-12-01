@@ -111,7 +111,7 @@ export function ChatMessage({
 
   return (
     <div
-      className={`fade-in flex w-full items-start gap-3.5 py-4 ${
+      className={`reso-message fade-in flex min-w-0 w-full items-start gap-2.5 py-3 sm:gap-3.5 sm:py-4 ${
         isUser ? "justify-end" : "justify-start"
       }`}
     >
@@ -125,16 +125,16 @@ export function ChatMessage({
         </div>
       )}
 
-      <div className={`flex flex-col space-y-2 ${isUser ? "max-w-[85%] items-end" : "min-w-0 flex-1 items-start"}`}>
+      <div className={`min-w-0 flex flex-col space-y-2 ${isUser ? "user-message-wrap items-end" : "w-full flex-1 items-start"}`}>
         <div
-          className={`text-[15px] leading-7 ${
+          className={`chat-message-copy text-[15px] leading-7 ${
             isUser
-              ? "max-w-[85%] rounded-3xl bg-[#2f2f2f] px-5 py-2.5 text-white"
+              ? "user-message-bubble rounded-3xl bg-[#2f2f2f] px-4 py-2.5 text-white sm:px-5"
               : "w-full px-1 py-2 text-[#f4f3f8]"
           }`}
         >
           {isUser ? (
-            <div className="whitespace-pre-wrap break-words">{message.content}</div>
+            <div className="whitespace-pre-wrap">{message.content}</div>
           ) : (
             <MessageBody text={message.content} />
           )}

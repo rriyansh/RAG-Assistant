@@ -66,5 +66,5 @@ function render(tokens: Token[] = []): ReactNode {
 
 export function MessageBody({ text }: { text: string }) {
   const tokens = useMemo(() => Lexer.lex(text, { gfm: true }), [text]);
-  return <div className="min-w-0 max-w-full whitespace-normal">{render(tokens)}</div>;
+  return <div className="message-body min-w-0 max-w-full whitespace-normal">{render(tokens)}</div>;
 }
