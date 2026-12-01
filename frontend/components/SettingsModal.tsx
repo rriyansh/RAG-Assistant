@@ -8,7 +8,7 @@ import { WorkspacePolicy } from "./WorkspacePolicy";
 import { FONT_OPTIONS } from "../lib/fonts";
 import React, { useEffect, useState } from "react";
 import {
-  ArrowLeft, ChevronRight, Bell, Globe, LayoutGrid, Monitor, Search, Smartphone, Sparkles, Zap, Database, Brain,
+  ArrowLeft, ChevronRight, Bell, Globe, LayoutGrid, Monitor, Smartphone, Sparkles, Zap, Database, Brain,
   Link2, Folder, FileText, LifeBuoy, LogOut, Gauge, SlidersHorizontal,
   Check,
   ImagePlus,
@@ -579,7 +579,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
               <a href="/privacy">Privacy Policy</a>
               <a href="mailto:support@resoagent.app?subject=Reso%20Agent%20support">Report a Problem</a>
             </div></section>
-            <div className="sticky bottom-0 py-2"><Search size={18} aria-hidden="true" className="pointer-events-none absolute left-4 top-6" /><input type="search" aria-label={labels.searchSettings} placeholder={labels.searchSettings} value={settingsQuery} onChange={e => setSettingsQuery(e.target.value)} className="settings-home-search w-full rounded-full border border-current/20 pl-11 pr-5 py-3 shadow" /></div>
+            <div className="sticky bottom-0 py-2"><input type="search" aria-label={labels.searchSettings} placeholder={labels.searchSettings} value={settingsQuery} onChange={e => setSettingsQuery(e.target.value)} className="settings-home-search w-full rounded-full border border-current/20 pl-11 pr-5 py-3 shadow" /></div>
           </nav> : null}
           <div className="preferences-panel">
           {activeTab === "backend" && <BackendConnectionSettings />}
