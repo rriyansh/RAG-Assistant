@@ -143,15 +143,29 @@ export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {})
   headers.set("X-Reso-Mode", headers.get("X-Reso-Mode") || "agent");
   const origin = await getBackendUrl();
   const target = `${origin.replace(/\/$/, "")}${backendPath(relative, method)}`;
-  return fetch(target, {
-    ...init,
-    method,
-    headers,
-    body: init.body ?? (input instanceof Request ? input.body : undefined),
-    cache: init.cache || "no-store",
-    mode: "cors",
-    credentials: "omit",
-  });
+  let controller: AbortController | null = null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  let signal = init.signal;
+  if (!signal) {
+    controller = new AbortController();
+    timeoutId = setTimeout(() => controller!.abort(), 30_000);
+    signal = controller.signal;
+  }
+  try {
+    return await fetch(target, {
+      ...init,
+      method,
+      headers,
+      signal,
+      body: init.body ?? (input instanceof Request ? input.body : undefined),
+      cache: init.cache || "no-store",
+      mode: "cors",
+      credentials: "omit",
+    });
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    if (controller) controller.abort();
+  }
 }
 
 export type BackendState = "checking" | "online" | "offline";
