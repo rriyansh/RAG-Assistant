@@ -31,9 +31,27 @@
 
 :root {
   color-scheme: dark;
+  --bg-surface: #19191c;
+  --bg-elevated: #232329;
+  --text-primary: #faf9fc;
+  --text-secondary: #c8c6cf;
+  --border: #62616d;
+  --accent: #d9d2ff;
+  --accent-ink: #211a35;
   --font-display: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-body: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "SF Mono", "SFMono-Regular", ui-monospace, monospace;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg-surface: #fcfbfe;
+  --bg-elevated: #f0eef4;
+  --text-primary: #17151c;
+  --text-secondary: #56515d;
+  --border: #77717d;
+  --accent: #574075;
+  --accent-ink: #ffffff;
 }
 
 html[data-font="google-sans"] {
@@ -160,7 +178,14 @@ code, pre { font-family: var(--font-mono); }
 
 @media (prefers-reduced-motion: reduce) {
   .msg-in-right, .msg-in-left, .reveal-w, .fade-in { animation: none; opacity: 1; }
+  .reso-intro-enter { animation: none; }
 }
+
+@keyframes onboardingEnter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.reso-intro-enter { animation: onboardingEnter 560ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 .ppc-root {
   --ppc-fg: #f5f5f6;
@@ -458,7 +483,7 @@ html[data-font="source-sans-3"] { --font-body: "Source Sans 3", system-ui, sans-
 .connector-dock ul { width: max-content; min-width: 100%; }
 .connector-dock img { aspect-ratio: 1; padding: .45rem; background: white; border-radius: .75rem; }
 
-.settings-dialog { background: #19191c; }
+.settings-dialog { background: var(--bg-surface); color: var(--text-primary); }
 .settings-tabs button { min-height: 44px; }
 .settings-tabs button[aria-current="page"] { color: white; background: #28282c; }
 .settings-content { scrollbar-width: thin; scrollbar-color: #46464b transparent; }
@@ -578,7 +603,7 @@ html[data-font="source-sans-3"] { --font-body: "Source Sans 3", system-ui, sans-
 .preferences-panel:empty { display:none; }
 .preferences-panel h3 { font-size:1.25rem; font-weight:650; }
 .preferences-panel label { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
-.preferences-panel :is(input:not([type=checkbox]), select, textarea, button) { border:1px solid #62616d; color:inherit; background:var(--prefs-control,#232329); border-radius:10px; padding:8px 12px; }
+.preferences-panel :is(input:not([type=checkbox]), select, textarea, button) { border:1px solid var(--border); color:var(--text-primary); background:var(--prefs-control,var(--bg-elevated)); border-radius:10px; padding:8px 12px; }
 .preferences-panel textarea { width:100%; }
 .preferences-panel button:disabled { opacity:.6; }
 html[data-theme="light"] .settings-dialog[data-settings-home],

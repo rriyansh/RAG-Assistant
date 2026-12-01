@@ -2,20 +2,19 @@
 
 
 import { InstallApp } from "./InstallApp";
-import { languages, interfaceLanguages, settingLabel, regionOptions, normalizeLocale, ui } from "../lib/locales";
+import { interfaceLanguages, settingLabel, regionOptions, ui } from "../lib/locales";
 import directory from "../lib/connectorDirectory.json";
 import { WorkspacePolicy } from "./WorkspacePolicy";
 import { FONT_OPTIONS } from "../lib/fonts";
 import React, { useEffect, useState } from "react";
 import {
   ArrowLeft, ChevronRight, Bell, Globe, LayoutGrid, Monitor, Search, Smartphone, Sparkles, Zap, Database, Brain,
-  Link2, Folder, FileText, LifeBuoy, LogOut, Gauge, SlidersHorizontal, RotateCw,
+  Link2, Folder, FileText, LifeBuoy, LogOut, Gauge, SlidersHorizontal,
   Check,
   ImagePlus,
   Key,
   Loader2,
   Plug,
-  RotateCcw,
   Shield,
   Sliders,
   Trash2,
@@ -45,10 +44,8 @@ import type {
 import {
   DEFAULT_RAG_ASSISTANT_LOGO,
   detectProviderFromKeyString,
-  INBUILT_ASSISTANT_LOGOS,
-  INBUILT_USER_PFPS,
 } from "../lib/utils";
-import { useProfile } from "../hooks/useProfile";
+import { readFileAsDataUrl, useProfile } from "../hooks/useProfile";
 import { useAuth } from "../hooks/useAuth";
 
 export interface SettingsModalProps {
@@ -63,7 +60,7 @@ export interface SettingsModalProps {
   profileState: ReturnType<typeof useProfile>;
 }
 
-type TabKey = "appearance" | "haptics" | "notifications" | "widget" | "action" | "language" | "customize" | "tools" | "behavior" | "privacy" | "memory" | "premium" | "profile" | "connectors" | "keys" | "model" | "security" | "data" | "storage" | "advanced" | "skills" | "usage" | "shared" | "backend";
+type TabKey = "appearance" | "haptics" | "notifications" | "widget" | "action" | "language" | "customize" | "tools" | "behavior" | "privacy" | "memory" | "profile" | "connectors" | "keys" | "model" | "security" | "data" | "storage" | "advanced" | "skills" | "usage" | "shared" | "backend";
 
 const PROVIDERS = [
   { id: "nvidia", label: "NVIDIA NIM" },
@@ -170,17 +167,25 @@ function ProviderBrandLogo({ provider }: { provider: string }) {
 
 export function SettingsModal({ startInConnectors, connectorNotice, conversationMode, isOpen, open, onClose, profileState, onUseConnector, onOpenOnboarding }: SettingsModalProps) {
   const modalVisible = Boolean(isOpen ?? open);
-  const [localeCode, setLocaleCode] = useState("");
-  const [localeError, setLocaleError] = useState("");
   const [settingsQuery, setSettingsQuery] = useState("");
   const [activeTab, showTab] = useState<TabKey | null>(null);
   const {
-    profile,
-    update: updateProfile,
-    reset: resetProfile,
-    setAvatarFromFile,
-    setAssistantLogoFromFile,
+    profile: savedProfile,
+    update: saveProfile,
   } = profileState;
+  const [profile, setProfile] = useState(savedProfile);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const updateProfile = React.useCallback((patch: Partial<typeof profile>) => {
+    setProfile((current) => ({ ...current, ...patch }));
+  }, []);
+  const profileDirty = JSON.stringify(profile) !== JSON.stringify(savedProfile);
+  useEffect(() => {
+    if (modalVisible) setProfile(savedProfile);
+  }, [modalVisible, savedProfile]);
+  const persistProfile = React.useCallback(() => {
+    saveProfile(profile);
+    setProfileError("Settings saved.");
+  }, [profile, saveProfile]);
   const { user, signOut: authSignOut, loading: authLoading, configured: authConfigured } = useAuth();
   const scrollPositions = React.useRef(new Map<string, number>());
   const contentRef = React.useRef<HTMLDivElement>(null);
@@ -189,7 +194,6 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
     else if (contentRef.current) contentRef.current.scrollTop = scrollPositions.current.get(activeTab ?? "menu") ?? 0;
   }, [activeTab, modalVisible]);
   const labels = ui(profile.locale);
-  const [profileError, setProfileError] = useState<string | null>(null);
 
   const [hostedReady, setHostedReady] = useState(false);
   const [keyMode, setKeyMode] = useState<"agent" | "chat">(conversationMode);
@@ -203,6 +207,8 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
   const [apiKeyInput, setApiKeyInput] = useState<string>("");
   const [keyStatusMsg, setKeyStatusMsg] = useState<string | null>(null);
   const [keyBusy, setKeyBusy] = useState<boolean>(false);
+  const [ollamaUrl, setOllamaUrl] = useState("http://localhost:11434");
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
 
   const [config, setConfig] = useState<LLMConfig>({
     provider: "nvidia",
@@ -243,7 +249,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
       return;
     }
     const slug = location.pathname.split("/")[2];
-    const sections: TabKey[] = ["appearance","haptics","notifications","widget","action","language","customize","tools","behavior","privacy","memory","premium","profile","connectors","keys","model","security","data","storage","advanced","skills","usage","shared","backend"];
+    const sections: TabKey[] = ["appearance","haptics","notifications","widget","action","language","customize","tools","behavior","privacy","memory","profile","connectors","keys","model","security","data","storage","advanced","skills","usage","shared","backend"];
     const target = sections.includes(slug as TabKey) ? slug as TabKey : startInConnectors ? "connectors" : null;
     if (!history.state?.resoSettings) {
       if (/^\/settings(?:\/|$)/.test(location.pathname)) {
@@ -482,6 +488,26 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
     } catch {}
   }
 
+  async function fetchOllamaModels() {
+    setKeyBusy(true);
+    setKeyStatusMsg(null);
+    try {
+      const response = await apiFetch(`/api/ollama/models?url=${encodeURIComponent(ollamaUrl)}`, { signal: AbortSignal.timeout(11_000) });
+      const data = await response.json() as { models?: string[]; message?: string };
+      if (!response.ok) throw new Error(data.message || "Ollama not reachable at this URL — is it running?");
+      const models = data.models || [];
+      setOllamaModels(models);
+      setConfig((current) => ({ ...current, provider: "ollama", base_url: `${ollamaUrl.replace(/\/$/, "")}/v1`, model: models[0] || current.model }));
+      setSelectedProvider("ollama");
+      setKeyStatusMsg(models.length ? "Ollama models loaded. Choose one below and save model settings." : "Ollama is running but has no models installed.");
+    } catch (error) {
+      setOllamaModels([]);
+      setKeyStatusMsg(error instanceof Error ? error.message : "Ollama not reachable at this URL — is it running?");
+    } finally {
+      setKeyBusy(false);
+    }
+  }
+
   async function handleSaveModelConfig() {
     setKeyBusy(true);
     try {
@@ -501,8 +527,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
   );
   if (!modalVisible) return null;
 
-  const currentAvatar = profile.avatarDataUrl || INBUILT_USER_PFPS[0]!.url;
-  const currentLogo = profile.assistantLogo ?? "";
+  const currentAvatar = profile.avatarDataUrl;
 
   return (
     <div
@@ -535,32 +560,29 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
         <div key={activeTab ?? "menu"} ref={contentRef} onScroll={event => scrollPositions.current.set(activeTab ?? "menu", event.currentTarget.scrollTop)} className="settings-content min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
           {activeTab === null ? <nav aria-label="Workspace settings" className="space-y-5">
             {!settingsQuery && <div className="settings-group"><button type="button" onClick={() => setActiveTab("profile")}>
-              <img src={currentAvatar} alt="" width={44} height={44} className="my-3 rounded-full" />
-              <span><strong>{profile.name || "Your profile"}</strong><small className="block opacity-75">{profile.username ? `@${profile.username}` : "Edit profile"}</small></span><ChevronRight aria-hidden size={17} className="ml-auto" />
+              <span><strong>{profile.name || "Your profile"}</strong><small className="block opacity-75">Edit profile</small></span>
             </button></div>}
             {([
-              ["Subscription", [["premium", "Premium", Sparkles]]],
-              ["App", [["appearance", "Appearance", Monitor], ["haptics", "Haptics", Smartphone], ["notifications", "Notifications", Bell], ["widget", "Widget", LayoutGrid], ["action", "Configure Action Button", Zap], ["language", labels.appLanguage, Globe]]],
-              ["AI Assistant", [["customize", "Customize Assistant", Sliders], ["connectors", "Connectors & Tools", Plug], ["behavior", "Behavior & Autonomy", Brain], ["privacy", "Privacy & Safety", Shield], ["memory", "Data & Memory", Database], ["keys", "API Keys", Key], ["model", "Model", Sliders]]],
-              ["Data & History", [["shared", "Shared Conversations", Link2], ["data", "Data Controls", Database], ["storage", "Storage", Folder], ["usage", "Usage and Limits", Gauge]]],
-              ["Advanced", [["advanced", "Advanced", SlidersHorizontal], ["skills", "Skills", Sparkles]]],
-              ["Connection", [["backend", "Backend Connection", Link2]]],
+              ["App", [["appearance", "Appearance"], ["haptics", "Haptics"], ["notifications", "Notifications"], ["widget", "Widget"], ["action", "Configure Action Button"], ["language", labels.appLanguage]]],
+              ["AI Assistant", [["customize", "Customize Assistant"], ["connectors", "Connectors & Tools"], ["behavior", "Behavior & Autonomy"], ["privacy", "Privacy & Safety"], ["memory", "Data & Memory"], ["keys", "API Keys"], ["model", "Model"]]],
+              ["Data & History", [["shared", "Shared Conversations"], ["data", "Data Controls"], ["storage", "Storage"], ["usage", "Usage and Limits"]]],
+              ["Advanced", [["advanced", "Advanced"], ["skills", "Skills"]]],
+              ["Connection", [["backend", "Backend Connection"]]],
             ] as const).map(([group, rows]) => {
               const matches = rows.filter(([, title]) => settingLabel(profile.locale,title).toLowerCase().includes(settingsQuery.trim().toLowerCase()));
               return matches.length > 0 && <section key={group}><h3 className="mb-2 pl-3 text-sm font-semibold opacity-75">{settingLabel(profile.locale,group)}</h3><div className="settings-group">
-                {matches.map(([id, title, Icon]) => <button key={title} type="button" onClick={() => setActiveTab(id)}><Icon size={19} aria-hidden="true" />{settingLabel(profile.locale,title)}<ChevronRight aria-hidden size={17} className="ml-auto" /></button>)}
+                {matches.map(([id, title]) => <button key={title} type="button" onClick={() => setActiveTab(id)}>{settingLabel(profile.locale,title)}</button>)}
               </div></section>;
             })}
             <section><h3 className="mb-2 pl-3 text-sm font-semibold opacity-75">About</h3><div className="settings-group">
-              <a href="/terms"><FileText size={19} aria-hidden="true" />Terms of Use<ChevronRight aria-hidden size={17} className="ml-auto" /></a>
-              <a href="/privacy"><Shield size={19} aria-hidden="true" />Privacy Policy<ChevronRight aria-hidden size={17} className="ml-auto" /></a>
-              <a href="mailto:support@resoagent.app?subject=Reso%20Agent%20support"><LifeBuoy size={19} aria-hidden="true" />Report a Problem<ChevronRight aria-hidden size={17} className="ml-auto" /></a>
+              <a href="/terms">Terms of Use</a>
+              <a href="/privacy">Privacy Policy</a>
+              <a href="mailto:support@resoagent.app?subject=Reso%20Agent%20support">Report a Problem</a>
             </div></section>
             <div className="sticky bottom-0 py-2"><Search size={18} aria-hidden="true" className="pointer-events-none absolute left-4 top-6" /><input type="search" aria-label={labels.searchSettings} placeholder={labels.searchSettings} value={settingsQuery} onChange={e => setSettingsQuery(e.target.value)} className="settings-home-search w-full rounded-full border border-current/20 pl-11 pr-5 py-3 shadow" /></div>
           </nav> : null}
           <div className="preferences-panel">
           {activeTab === "backend" && <BackendConnectionSettings />}
-          {activeTab === "premium" && <><h3>Premium</h3><p>Early access to new features</p><p>Checkout is unavailable in the standalone mobile build.</p></>}
           {activeTab === "appearance" && <><h3>Appearance</h3><label>Theme<select value={profile.theme ?? "system"} onChange={e => updateProfile({theme: e.target.value as typeof profile.theme})}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label>Interface font<select value={profile.font} onChange={e => updateProfile({font: e.target.value as typeof profile.font})}>{FONT_OPTIONS.map(font => <option key={font.id} value={font.id}>{font.label}</option>)}</select></label></>}
           {activeTab === "haptics" && <><h3>Haptics</h3><label><input type="checkbox" checked={!!profile.haptics} onChange={e => { updateProfile({haptics:e.target.checked}); if (e.target.checked) navigator.vibrate?.(20); }} /> Vibrate when sending on supported devices</label></>}
           {activeTab === "notifications" && <><h3>Notifications</h3><label><input type="checkbox" checked={!!profile.notifications} onChange={async e => { if (!e.target.checked) return updateProfile({notifications:false}); if (typeof Notification === "undefined") return setProfileError("This browser does not support notifications."); try { const granted = await Notification.requestPermission() === "granted"; updateProfile({notifications:granted}); setProfileError(granted ? null : "Allow notifications in your browser settings."); } catch { setProfileError("Notifications are unavailable in this browser."); } }} /> Notify when a reply is ready in a background tab</label>{profileError && <p role="status">{profileError}</p>}</>}
@@ -569,10 +591,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
           {activeTab === "language" && <><h3>{labels.appLanguage}</h3><label>{labels.appLanguage}<select value={interfaceLanguages.some(l => l.id === profile.locale?.split("-")[0]) ? profile.locale!.split("-")[0] : "en"} onChange={e => updateProfile({locale:e.target.value})}>{interfaceLanguages.map(({id,label}) => <option key={id} value={id} lang={id}>{label}</option>)}</select></label>
           <label>{settingLabel(profile.locale,"Country or region")}<select value={new Intl.Locale(profile.locale || "en").region || ""} onChange={e => {const base=new Intl.Locale(profile.locale || "en");updateProfile({locale:[base.language,base.script,e.target.value].filter(Boolean).join("-")})}}>
           <option value="">Language default</option>{regionOptions(profile.locale || "en").map(({code,name})=><option key={code} value={code}>{name}</option>)}</select></label>
-          <label>Assistant reply language<select value={profile.replyLocale || ""} onChange={e=>updateProfile({replyLocale:e.target.value})}><option value="">Follow app language</option>{languages.map(({id,label})=><option key={id} value={id}>{label}</option>)}{profile.replyLocale && !languages.some(l=>l.id===profile.replyLocale) && <option>{profile.replyLocale}</option>}</select></label>
-          <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); const code = normalizeLocale(localeCode); if (!code) { setLocaleError("Enter a valid language tag, such as fr, pt-BR or zh-Hant."); return; } updateProfile({replyLocale:code}); setLocaleError(""); }}>
-            <label>Other reply language<input maxLength={40} placeholder="e.g. pt-BR" value={localeCode} onChange={e => setLocaleCode(e.target.value)} /></label><button type="submit">Apply</button>
-          </form>{localeError && <p role="alert">{localeError}</p>}<p>Core interface labels follow the app language. You can choose a different language for assistant replies.</p></>}
+          <p>App labels follow the selected language and region.</p></>}
           {activeTab === "customize" && <><h3>Customize Assistant</h3><button onClick={() => setActiveTab("profile")}>Assistant Name &amp; Avatar</button><label>Persona &amp; Tone<select value={profile.tone ?? "formal"} onChange={e => updateProfile({tone:e.target.value as typeof profile.tone})}><option value="formal">Formal</option><option value="casual">Casual</option><option value="technical">Technical</option></select></label><label>System Instructions<textarea rows={5} maxLength={2000} value={profile.instructions ?? ""} onChange={e => updateProfile({instructions:e.target.value})} /></label></>}
           {activeTab === "tools" && <><h3>Connectors &amp; Tools</h3><button onClick={() => setActiveTab("connectors")}>Manage connectors</button><p>Code execution and device file access are unavailable in this deployment. Connected services have their own access controls.</p></>}
           {activeTab === "behavior" && <><h3>Behavior &amp; Autonomy</h3><p>Agent can use available read tools. External write tools require human approval.</p><p>Full automation and daily action caps are unavailable.</p></>}
@@ -606,38 +625,31 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
           {activeTab === "advanced" && <><h3>Advanced</h3><label>Paste as file<select value={profile.pasteAsFile ?? "ask"} onChange={e => updateProfile({pasteAsFile:e.target.value as typeof profile.pasteAsFile})}><option value="ask">Always Ask</option><option value="always">Always</option><option value="never">Never</option></select></label><label><input type="checkbox" checked={profile.typeahead !== false} onChange={e => updateProfile({typeahead:e.target.checked})} /> Typeaheads</label><label><input type="checkbox" checked={profile.replySuggestions !== false} onChange={e => updateProfile({replySuggestions:e.target.checked})} /> Reply suggestions</label><label><input type="checkbox" checked={profile.thinkHarder !== false} onChange={e => updateProfile({thinkHarder:e.target.checked})} /> Think harder</label><p>These preferences affect the composer and response workflow for new sessions.</p></>}
           {activeTab === "skills" && <><h3>Skills</h3><p>Build custom skills from prompts or connected repositories.</p><button type="button" className="glass-button" onClick={() => { closeSheet(); window.location.assign("/studio"); }}>Create a skill</button><div className="settings-builtins"><div><FileText size={19} />Word Documents<small>Create, read, and edit documents</small></div><div><FileText size={19} />PDFs<small>Create, merge, split, and extract</small></div><div><LayoutGrid size={19} />Presentations<small>Create and edit slide decks</small></div><div><Sparkles size={19} />Skill Creator<small>Build a reusable custom workflow</small></div></div></>}
           {activeTab === "usage" && <><h3>Usage and Limits</h3><div className="usage-card"><div><span>Agentic usage</span><strong>Available</strong></div><div className="usage-bar"><i style={{width:"72%"}} /></div><small>Limits depend on your configured provider and local deployment.</small></div><div className="usage-card"><div><span>Credits remaining</span><strong>Provider managed</strong></div></div></>}
-          {activeTab === "profile" && <label>Username<input value={profile.username ?? ""} maxLength={32} onChange={e => updateProfile({username:e.target.value.replace(/[^a-zA-Z0-9_]/g, "")})} /></label>}
           </div>
           {activeTab === "profile" && (
-            <div className="mx-auto max-w-3xl space-y-6">
-              <button type="button" onClick={() => { closeSheet(); onOpenOnboarding(); }} className="text-sm underline underline-offset-4">Open onboarding</button>
+            <div className="mx-auto max-w-3xl space-y-4">
               {profileError && (
-                <p className="rounded-xl border border-[#e6e4f0]/20 bg-[#1c1c21] px-4 py-2 text-xs text-[#f4f3f8]">
+                <p role="status" className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2 text-xs text-[var(--text-primary)]">
                   {profileError}
                 </p>
               )}
-
-              <section className="rounded-2xl border border-[#e6e4f0]/12 bg-[#0c0c0e] p-4 sm:p-5 space-y-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#e6e4f0]/70">
-                  Your Profile
-                </h3>
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Profile</h3>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="text-xs text-[#e6e4f0]/80">
+                  <label className="text-xs text-[var(--text-secondary)]">
                     Name
                     <input
                       value={profile.name}
-                      placeholder=""
                       maxLength={60}
                       onChange={(e) => updateProfile({ name: e.target.value })}
-                      className="mt-1.5 w-full rounded-xl border border-[#e6e4f0]/15 bg-[#141417] px-3.5 py-2 text-sm text-[#f4f3f8] outline-none focus:border-[#f4f3f8]"
+                      className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--text-primary)]"
                     />
                   </label>
-
                   <div className="flex items-end gap-3">
                     <img
-                      src={currentAvatar}
-                      alt="Avatar"
-                      className="h-10 w-10 shrink-0 rounded-xl border border-[#e6e4f0]/20 object-cover"
+                      src={currentAvatar || DEFAULT_RAG_ASSISTANT_LOGO}
+                      alt="Profile preview"
+                      className="h-10 w-10 shrink-0 rounded-xl border border-[var(--border)] object-cover"
                     />
                     <label className="cursor-pointer">
                       <input
@@ -648,7 +660,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
                           const f = e.target.files?.[0];
                           if (!f) return;
                           try {
-                            await setAvatarFromFile(f);
+                            updateProfile({ avatarDataUrl: await readFileAsDataUrl(f) });
                           } catch (err) {
                             setProfileError(
                               err instanceof Error ? err.message : "Upload failed"
@@ -656,142 +668,15 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
                           }
                         }}
                       />
-                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#e6e4f0]/15 bg-[#141417] px-3 py-2 text-xs text-[#f4f3f8] hover:border-[#f4f3f8]">
+                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-primary)] hover:border-[var(--text-primary)]">
                         <ImagePlus className="h-3.5 w-3.5" /> Upload image
                       </span>
                     </label>
                   </div>
                 </div>
-
-                <div>
-                  <span className="block text-xs text-[#e6e4f0]/80 mb-2">
-                    Profile picture (Cartoon Characters)
-                  </span>
-                  <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
-                    {INBUILT_USER_PFPS.map((pfp) => (
-                      <button
-                        key={pfp.id}
-                        type="button"
-                        onClick={() => updateProfile({ avatarDataUrl: pfp.url })}
-                        className={`flex flex-col items-center gap-1 rounded-xl border p-2 transition ${
-                          currentAvatar === pfp.url
-                            ? "border-[#f4f3f8] bg-[#1c1c21]"
-                            : "border-[#e6e4f0]/10 bg-[#141417] hover:border-[#e6e4f0]/30"
-                        }`}
-                      >
-                        <img
-                          src={pfp.url}
-                          alt={pfp.label}
-                          className="h-11 w-11 rounded-lg object-cover"
-                        />
-                        <span className="text-[11px] font-medium text-[#f4f3f8]">
-                          {pfp.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </section>
-
-              <section className="rounded-2xl border border-[#e6e4f0]/12 bg-[#0c0c0e] p-4 sm:p-5 space-y-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#e6e4f0]/70">
-                  Name your assistant
-                </h3>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="text-xs text-[#e6e4f0]/80">
-                    Assistant name
-                    <input
-                      value={profile.assistantName}
-                      maxLength={60}
-                      placeholder="Reso Agent"
-                      onChange={(e) =>
-                        updateProfile({ assistantName: e.target.value })
-                      }
-                      className="mt-1.5 w-full rounded-xl border border-[#e6e4f0]/15 bg-[#141417] px-3.5 py-2 text-sm text-[#f4f3f8] outline-none focus:border-[#f4f3f8]"
-                    />
-                  </label>
-                  <label className="text-xs text-[#e6e4f0]/80">
-                    Welcome Headline
-                    <input
-                      value={profile.headline}
-                      maxLength={100}
-                      onChange={(e) => updateProfile({ headline: e.target.value })}
-                      className="mt-1.5 w-full rounded-xl border border-[#e6e4f0]/15 bg-[#141417] px-3.5 py-2 text-sm text-[#f4f3f8] outline-none focus:border-[#f4f3f8]"
-                    />
-                  </label>
-                  <label className="text-xs text-[#e6e4f0]/80 sm:col-span-2">
-                    Welcome Message
-                    <textarea
-                      value={profile.bodyText}
-                      maxLength={240}
-                      rows={2}
-                      onChange={(e) => updateProfile({ bodyText: e.target.value })}
-                      className="mt-1.5 w-full rounded-xl border border-[#e6e4f0]/15 bg-[#141417] px-3.5 py-2 text-sm text-[#f4f3f8] outline-none focus:border-[#f4f3f8]"
-                    />
-                  </label>
-                </div>
-
-                <div>
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs text-[#e6e4f0]/80">
-                      Assistant logo
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => updateProfile({ assistantLogo: "" })}
-                        className={`rounded-xl border px-2.5 py-1 text-xs transition ${
-                          currentLogo === ""
-                            ? "border-[#f4f3f8] bg-[#1c1c21] text-[#f4f3f8]"
-                            : "border-[#e6e4f0]/15 bg-[#141417] text-[#e6e4f0]/75"
-                        }`}
-                      >
-                        Leave Blank
-                      </button>
-                      <label className="cursor-pointer">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="sr-only"
-                          onChange={async (e) => {
-                            const f = e.target.files?.[0];
-                            if (f) await setAssistantLogoFromFile(f);
-                          }}
-                        />
-                        <span className="inline-flex items-center gap-1 rounded-xl border border-[#e6e4f0]/15 bg-[#141417] px-2.5 py-1 text-xs text-[#e6e4f0]/80 hover:text-[#f4f3f8]">
-                          <ImagePlus className="h-3.5 w-3.5" /> Upload image
-                        </span>
-                      </label>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-                    {INBUILT_ASSISTANT_LOGOS.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => updateProfile({ assistantLogo: item.url })}
-                        className={`flex items-center gap-2.5 rounded-xl border p-2.5 transition ${
-                          currentLogo === item.url
-                            ? "border-[#f4f3f8] bg-[#1c1c21]"
-                            : "border-[#e6e4f0]/10 bg-[#141417] hover:border-[#e6e4f0]/30"
-                        }`}
-                      >
-                        <img
-                          src={item.url}
-                          alt={item.label}
-                          className="h-8 w-8 shrink-0 rounded-lg object-contain"
-                        />
-                        <span className="truncate text-xs font-medium text-[#f4f3f8]">
-                          {item.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </section>
-
-              <section className="flex flex-col gap-3 rounded-2xl border border-[#e6e4f0]/12 bg-[#0c0c0e] p-4 sm:flex-row sm:items-end sm:justify-between sm:p-5">
-                <label className="text-xs text-[#e6e4f0]/80">
+              <section className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 sm:flex-row sm:items-end sm:justify-between sm:p-5">
+                <label className="text-xs text-[var(--text-secondary)]">
                   Interface Font
                   <select
                     value={profile.font}
@@ -799,7 +684,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
                       const f = FONT_OPTIONS.find((o) => o.id === e.target.value)?.id;
                       if (f) updateProfile({ font: f });
                     }}
-                    className="mt-1.5 block w-full min-w-0 sm:min-w-56 rounded-xl border border-[#e6e4f0]/15 bg-[#141417] px-3.5 py-2 text-sm text-[#f4f3f8] outline-none"
+                    className="mt-1.5 block w-full min-w-0 sm:min-w-56 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2 text-sm text-[var(--text-primary)] outline-none"
                   >
                     {FONT_OPTIONS.map((f) => (
                       <option key={f.id} value={f.id}>
@@ -810,10 +695,11 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
                 </label>
                 <button
                   type="button"
-                  onClick={resetProfile}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#e6e4f0]/15 bg-[#141417] px-4 py-2 text-xs text-[#e6e4f0] hover:border-[#f4f3f8]"
+                  onClick={persistProfile}
+                  disabled={!profileDirty}
+                  className="inline-flex items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)] disabled:opacity-50"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" /> Reset
+                  Save
                 </button>
               </section>
             </div>
@@ -1080,6 +966,11 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
                   <label>OpenAI-compatible endpoint<input type="url" value={customUrl} onChange={e => setCustomUrl(e.target.value)} placeholder="https://provider.example/v1" className="block w-full rounded bg-[#141417] p-2" /></label>
                   <label>Model ID<input value={customModel} onChange={e => setCustomModel(e.target.value)} placeholder="Model ID from your provider" className="block w-full rounded bg-[#141417] p-2" /></label>
                   <button type="button" disabled={keyBusy || !apiKeyInput.trim()} onClick={() => handleSaveKey(false)}>Save without verification</button>
+                </div>}
+                {selectedProvider === "ollama" && <div className="grid gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
+                  <label>Local Ollama URL<input type="url" value={ollamaUrl} onChange={e => setOllamaUrl(e.target.value)} placeholder="http://localhost:11434" className="mt-1 block w-full" /></label>
+                  <button type="button" disabled={keyBusy} onClick={fetchOllamaModels}>Fetch Models</button>
+                  {ollamaModels.length > 0 && <label>Model<select value={config.provider === "ollama" ? config.model : ""} onChange={e => setConfig(current => ({ ...current, provider: "ollama", base_url: `${ollamaUrl.replace(/\/$/, "")}/v1`, model: e.target.value }))}>{ollamaModels.map(model => <option key={model} value={model}>{model}</option>)}</select></label>}
                 </div>}
                 {keyStatusMsg && (
                   <p className="text-xs text-[#e6e4f0]/80">{keyStatusMsg}</p>
