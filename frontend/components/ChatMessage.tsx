@@ -5,7 +5,6 @@ import { Check, Copy, ExternalLink, FileCode2, FileText, Globe, RotateCcw } from
 import { ChatMessageItem, UserProfile } from "../lib/types";
 import {
   DEFAULT_RAG_ASSISTANT_LOGO,
-  INBUILT_USER_PFPS,
   triggerFileDownload,
 } from "../lib/utils";
 import { ToolCalls } from "./ToolCalls";
@@ -94,7 +93,7 @@ export function ChatMessage({
   const resolvedAssistantName = profile?.assistantName || assistantName || "RAG Assistant";
   const resolvedUserName = profile?.name?.trim() || "User";
   const assistantLogoSrc = profile?.assistantLogo || DEFAULT_RAG_ASSISTANT_LOGO;
-  const userAvatarSrc = profile?.avatarDataUrl || INBUILT_USER_PFPS[0]?.url || DEFAULT_RAG_ASSISTANT_LOGO;
+  const userAvatarSrc = profile?.avatarDataUrl || DEFAULT_RAG_ASSISTANT_LOGO;
 
   const extractedFiles = useMemo(
     () => (!isUser ? extractCodeBlocks(message.content) : []),

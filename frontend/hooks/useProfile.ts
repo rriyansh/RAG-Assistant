@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { FontId, UserProfile } from "../lib/types";
-import { DEFAULT_RAG_ASSISTANT_LOGO, LEGACY_ASSISTANT_LOGO, INBUILT_USER_PFPS } from "../lib/utils";
+import { DEFAULT_RAG_ASSISTANT_LOGO, LEGACY_ASSISTANT_LOGO } from "../lib/utils";
 
 const PROFILE_STORAGE_KEY = "rag_assistant_user_profile_v4";
 const LEGACY_KEYS = [
@@ -20,7 +20,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   headline: "Grounded Knowledge & Code Synthesis",
   bodyText: "Search documents, connect workspace tools, and generate code or documents.",
   font: "dm-sans",
-  avatarDataUrl: INBUILT_USER_PFPS[0]!.url,
+  avatarDataUrl: undefined,
   assistantLogo: DEFAULT_RAG_ASSISTANT_LOGO,
   supabaseUserId: undefined,
   email: undefined,
@@ -69,7 +69,7 @@ export function useProfile() {
           ...parsed,
           assistantName: parsed.assistantName || "Reso Agent",
           font: (parsed.font as FontId) || "dm-sans",
-          avatarDataUrl: parsed.avatarDataUrl || savedAvatar || INBUILT_USER_PFPS[0]!.url,
+          avatarDataUrl: parsed.avatarDataUrl || savedAvatar,
           assistantLogo: savedLogo ?? DEFAULT_RAG_ASSISTANT_LOGO,
         });
       } else if (savedLogo !== undefined || savedAvatar) {
@@ -120,7 +120,7 @@ export function useProfile() {
   );
 
   const clearAvatar = useCallback(() => {
-    update({ avatarDataUrl: INBUILT_USER_PFPS[0]!.url });
+    update({ avatarDataUrl: undefined });
   }, [update]);
 
   const setAssistantLogoFromFile = useCallback(
