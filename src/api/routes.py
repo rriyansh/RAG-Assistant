@@ -47,6 +47,7 @@ from src.llm.factory import (
 )
 from src.retrieval.hybrid_retriever import hybrid_retrieve
 from src.utils.ttl_cache import TTLCache
+from src.utils.workspace import session_id, workspace_path
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ CONFIG_PATH = Path("data/config.json")
 
 
 def _read_json(path: Path) -> dict[str, Any]:
+    path = workspace_path(path)
     if not path.exists():
         return {}
     try:
@@ -70,6 +72,7 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path = workspace_path(path)
     with _json_write_lock:
         path.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
@@ -177,7 +180,7 @@ async def health_ready():
 @router.post("/ask", response_model=AskResponse, dependencies=[Depends(rate_limit("ask"))])
 async def ask(req: AskRequest) -> AskResponse:
     started = time.perf_counter()
-    cache_key = f"{req.assistant_name}:{req.question}"
+    cache_key = f"{session_id.get()}:{req.assistant_name}:{req.question}"
     if not req.consent:
         cached = _response_cache.get(cache_key)
         if cached is not None:
@@ -417,7 +420,6 @@ async def set_key(req: KeySetRequest) -> dict[str, Any]:
         "model": req.model,
     }
     _write_json(KEYS_PATH, data)
-    os.environ[f"{req.provider.upper()}_API_KEY"] = req.api_key
     return {"status": "ok"}
 
 

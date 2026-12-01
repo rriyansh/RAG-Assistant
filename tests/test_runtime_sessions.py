@@ -1,0 +1,32 @@
+import builtins
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from src.api.main import app
+from src.retrieval.reranker import Reranker
+
+
+def test_device_sessions_isolate_saved_keys(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with TestClient(app) as client:
+        first = {"X-Reso-Session": "a" * 32}
+        second = {"X-Reso-Session": "b" * 32}
+        saved = client.post("/keys/set", headers=first, json={"provider": "custom", "api_key": "first-secret"})
+        assert saved.status_code == 200
+        assert client.get("/keys", headers=first).json()["keys"]["custom"]["configured"] is True
+        assert "custom" not in client.get("/keys", headers=second).json()["keys"]
+
+
+def test_default_reranker_does_not_import_ml_stack(monkeypatch):
+    monkeypatch.delenv("CROSS_ENCODER_ENABLED", raising=False)
+    original_import = builtins.__import__
+
+    def guarded_import(name, *args, **kwargs):
+        if name.startswith("sentence_transformers") or name == "torch":
+            raise AssertionError("optional ML stack was imported")
+        return original_import(name, *args, **kwargs)
+
+    with patch("builtins.__import__", side_effect=guarded_import):
+        reranker = Reranker()
+    assert reranker._use_cross_encoder is False

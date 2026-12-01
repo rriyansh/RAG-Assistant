@@ -269,6 +269,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
       window.removeEventListener("popstate", pop);
       void backListener?.remove();
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modalVisible, startInConnectors]);
   const [connectorSearch, setConnectorSearch] = useState("");
   const [catalogUnavailable, setCatalogUnavailable] = useState(false);
@@ -288,6 +289,8 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
   useEffect(() => {
     if (!modalVisible) return;
     loadAllData();
+  // loadAllData intentionally reloads only when the visible scope changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modalVisible, keyMode]);
 
   async function loadAllData() {

@@ -10,7 +10,7 @@ import {
 } from "../lib/utils";
 import { ToolCalls } from "./ToolCalls";
 import { ConsentPrompt } from "./ConsentPrompt";
-import { AiStreamingText } from "./ui/ai-streaming-text";
+import { MessageBody } from "./MessageBody";
 
 interface ChatMessageProps {
   message: ChatMessageItem;
@@ -111,7 +111,7 @@ export function ChatMessage({
 
   return (
     <div
-      className={`flex w-full items-start gap-3.5 py-4 ${
+      className={`fade-in flex w-full items-start gap-3.5 py-4 ${
         isUser ? "justify-end" : "justify-start"
       }`}
     >
@@ -125,41 +125,18 @@ export function ChatMessage({
         </div>
       )}
 
-      <div
-        className={`flex max-w-[82%] flex-col space-y-2 ${
-          isUser ? "items-end" : "items-start"
-        }`}
-      >
+      <div className={`flex flex-col space-y-2 ${isUser ? "max-w-[85%] items-end" : "min-w-0 flex-1 items-start"}`}>
         <div
-          className={`flex items-center gap-2 px-1 text-[11px] text-[#e6e4f0]/60 ${
-            isUser ? "flex-row-reverse" : ""
-          }`}
-        >
-          <span className="font-semibold text-[#f4f3f8]">
-            {isUser ? resolvedUserName : resolvedAssistantName}
-          </span>
-          <span>·</span>
-          <span className="text-[10px]">{message.timestamp}</span>
-        </div>
-
-        <div
-          className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+          className={`text-[15px] leading-7 ${
             isUser
-              ? "rounded-tr-sm bg-[#f4f3f8] text-[#0c0c0e] font-medium"
-              : "rounded-tl-sm border border-[#e6e4f0]/15 bg-[#141417] text-[#f4f3f8]"
+              ? "max-w-[85%] rounded-3xl bg-[#2f2f2f] px-5 py-2.5 text-white"
+              : "w-full px-1 py-2 text-[#f4f3f8]"
           }`}
         >
           {isUser ? (
             <div className="whitespace-pre-wrap break-words">{message.content}</div>
           ) : (
-            <AiStreamingText
-              text={message.content}
-              speed={15}
-              mode="character"
-              animate={isLatestAssistant}
-              showCursor={isLatestAssistant}
-              className="break-words text-[#f4f3f8]"
-            />
+            <MessageBody text={message.content} />
           )}
         </div>
 

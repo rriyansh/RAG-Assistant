@@ -21,6 +21,7 @@ from src.agent.connectors import connector_manager
 from src.api.routes import router
 from src.utils.config import validate_startup_config
 from src.utils.logger import configure_logging
+from src.utils.workspace import api_mode, session_id
 
 logging.basicConfig(
     level=logging.INFO,
@@ -61,6 +62,7 @@ async def bind_workspace(request: Request, call_next):
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     request.state.request_id = request_id
     token = request.cookies.get("reso_session", "")
+    new_session = ""
     valid = False
     if "." in token:
         payload, signature = token.rsplit(".", 1)
@@ -71,9 +73,23 @@ async def bind_workspace(request: Request, call_next):
             valid = hmac.compare_digest(signature, expected) and int(data["exp"]) > time.time()
         except (ValueError, KeyError, json.JSONDecodeError):
             valid = False
-    response = await call_next(request)
+    device_token = request.headers.get("X-Reso-Session", "")
+    if 16 <= len(device_token) <= 128 and all(character.isalnum() or character in "-_" for character in device_token):
+        workspace = hmac.new(validate_startup_config().session_signing_secret.encode(), device_token.encode(), hashlib.sha256).hexdigest()[:32]
+    elif valid:
+        workspace = hashlib.sha256(token.encode()).hexdigest()[:32]
+    else:
+        new_session = _signed_session()
+        workspace = hashlib.sha256(new_session.encode()).hexdigest()[:32]
+    workspace_token = session_id.set(workspace)
+    mode_token = api_mode.set("chat" if request.headers.get("X-Reso-Mode") == "chat" else "agent")
+    try:
+        response = await call_next(request)
+    finally:
+        session_id.reset(workspace_token)
+        api_mode.reset(mode_token)
     if not valid:
-        response.set_cookie("reso_session", _signed_session(), httponly=True, secure=request.url.scheme == "https", samesite="lax", max_age=validate_startup_config().session_ttl_seconds)
+        response.set_cookie("reso_session", new_session or _signed_session(), httponly=True, secure=request.url.scheme == "https", samesite="lax", max_age=validate_startup_config().session_ttl_seconds)
     response.headers["X-Request-ID"] = request_id
     return response
 
@@ -92,7 +108,7 @@ async def unhandled_error(request: Request, exc: Exception):
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[origin.strip() for origin in __import__("os").getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000").split(",") if origin.strip()],
+    allow_origins=[origin.strip() for origin in __import__("os").getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost,https://localhost,capacitor://localhost").split(",") if origin.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

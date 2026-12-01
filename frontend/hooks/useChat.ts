@@ -7,7 +7,7 @@ import { ChatMessageItem, PendingConsent, ToolCall, UserProfile } from "../lib/t
 
 export function useChat(
   assistantName: string = "Assistant",
-  _mode: "chat" | "agent" = "chat",
+  mode: "chat" | "agent" = "chat",
   _profile?: UserProfile,
   _hydrated = true
 ) {
@@ -31,6 +31,7 @@ export function useChat(
       setError(null);
       setIsLoading(true);
       setActivity(["Preparing context", "Generating response"]);
+      let streamingMessageId: string | null = null;
 
       if (!replaceMessageId) {
         const userMessage: ChatMessageItem = {
@@ -48,6 +49,7 @@ export function useChat(
       try {
         if (consent.length === 0 && !replaceMessageId) {
           const id = `assistant-${Date.now()}`;
+          streamingMessageId = id;
           const controller = new AbortController();
           activeRequest.current?.abort();
           activeRequest.current = controller;
@@ -59,11 +61,11 @@ export function useChat(
             if (Array.isArray(event.citations)) sources = event.citations as ChatMessageItem["sources"];
             if (event.type === "error") throw new Error(String(event.message || "Streaming failed"));
             setMessages((prev) => prev.map((message) => message.id === id ? { ...message, content, sources } : message));
-          }, controller.signal);
+          }, controller.signal, mode);
           activeRequest.current = null;
           return;
         }
-        const response = await askQuestion(trimmed, assistantName, consent);
+        const response = await askQuestion(trimmed, assistantName, consent, mode);
         const toolCalls: ToolCall[] = response.tool_calls || [];
         const pendingNames: string[] = response.pending_consent || [];
 
@@ -107,6 +109,9 @@ export function useChat(
         const errMsg =
           err instanceof Error ? err.message : "Failed to get a response.";
         setError(errMsg);
+        if (streamingMessageId) {
+          setMessages((prev) => prev.filter((message) => message.id !== streamingMessageId));
+        }
         if (replaceMessageId) {
           setMessages((prev) => prev.filter((message) => message.id !== replaceMessageId));
         }
@@ -115,7 +120,7 @@ export function useChat(
         setActivity([]);
       }
     },
-    [assistantName]
+    [assistantName, mode]
   );
 
   const approveToolConsent = useCallback(

@@ -1,6 +1,7 @@
 """Reranker module for improving retrieval quality."""
 
 import logging
+import os
 from typing import List, Dict, Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,9 @@ class Reranker:
 
     def _try_load_cross_encoder(self) -> None:
         """Try to load cross-encoder model."""
+        if os.getenv("CROSS_ENCODER_ENABLED", "false").lower() not in {"1", "true", "yes"}:
+            logger.info("Cross-encoder disabled; using dependency-free heuristic reranking")
+            return
         try:
             from sentence_transformers import CrossEncoder
             self._model = CrossEncoder(self.model_name)

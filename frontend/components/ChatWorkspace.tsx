@@ -13,6 +13,7 @@ import { FONT_OPTIONS } from "../lib/fonts";
 import { useProfile } from "../hooks/useProfile";
 
 export default function ChatWorkspace({initialSettings = false}: {initialSettings?: boolean}) {
+  const messagesEndRef = React.useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<"chat" | "agent">("chat");
   const [startInConnectors, openConnectors] = useState(false);
   const [attachment, attach] = useState<{id:string; name:string}>();
@@ -60,7 +61,7 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
     sendMessage,
     approveToolConsent,
     denyToolConsent,
-    clearMessages, regenerate,
+    clearMessages, regenerate, error,
   } = mode === "chat" ? chat : agent;
 
   const [settingsOpen, setSettingsOpen] = useState(initialSettings);
@@ -117,6 +118,9 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
       break;
     }
   }
+  React.useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: isLoading ? "smooth" : "auto", block: "end" });
+  }, [messages, isLoading]);
 
   return (
     <div
@@ -160,6 +164,7 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
                 />
               ))
             )}
+            <div ref={messagesEndRef} aria-hidden="true" />
           </div>
         </main>
 
@@ -169,6 +174,7 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
               <p className="font-semibold motion-safe:animate-pulse">Thinking…</p>
               {activity.slice(-2).map((line, index) => <p key={index}>{line}</p>)}
             </div>}
+            {error && <p role="alert" className="mb-2 rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-200">{error}</p>}
             <div className="mb-1 flex items-center gap-3 text-xs">
               {mode === "agent" && <button aria-label="Add connector" title="Add connector" disabled={isLoading} onClick={() => { openConnectors(true); setSettingsOpen(true); }} className="px-3 py-2 text-xl">+</button>}
               {mode === "agent" && attachment && <button disabled={isLoading} onClick={() => attach(undefined)} aria-label={`Remove ${attachment.name}`}>{attachment.name} ×</button>}

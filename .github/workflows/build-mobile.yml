@@ -103,7 +103,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: mobile-${{ github.run_number }}-${{ github.run_attempt }}
-        run: gh release create "$TAG" release/resso-agent-android.apk release/resso-agent-ios-unsigned.ipa --repo "$GITHUB_REPOSITORY" --title "Resso Agent mobile $TAG" --latest --notes "Automated build for $GITHUB_SHA. The IPA is unsigned; installation requires signing with a valid iOS signing identity."
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | while read -r old_tag; do
+            case "$old_tag" in mobile-*) gh release delete "$old_tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes ;; esac
+          done
+          gh release create "$TAG" release/resso-agent-android.apk release/resso-agent-ios-unsigned.ipa --repo "$GITHUB_REPOSITORY" --title "Reso Agent mobile $TAG" --latest --notes "Automated build for $GITHUB_SHA. The IPA is unsigned; installation requires signing with a valid iOS signing identity."
 
   ota:
     if: github.ref == 'refs/heads/main'

@@ -7,6 +7,7 @@ from typing import Any
 
 from src.llm.provider import LLMProvider
 from src.utils.config import get_settings
+from src.utils.workspace import workspace_path
 
 KEYS_PATH = Path("data/keys.json")
 CONFIG_PATH = Path("data/config.json")
@@ -41,6 +42,7 @@ PROVIDER_DEFAULT_MODELS: dict[str, str] = {
 
 
 def _read_json(path: Path) -> dict[str, Any]:
+    path = workspace_path(path)
     if not path.exists():
         return {}
     try:

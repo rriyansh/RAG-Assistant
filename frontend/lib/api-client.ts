@@ -4,6 +4,11 @@ const BACKEND_OVERRIDE_KEY = "reso-backend-override-v1";
 const BACKEND_DISCOVERED_KEY = "reso-backend-discovered-v1";
 const DEVICE_SESSION_KEY = "reso-device-session-v1";
 const CONFIG_REFRESH_MS = 30_000;
+let volatileSession = "";
+
+function randomSession(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
+}
 
 function validBackendUrl(raw: string): string | null {
   try {
@@ -21,12 +26,13 @@ function deviceSession(): string {
   try {
     let id = localStorage.getItem(DEVICE_SESSION_KEY);
     if (!id) {
-      id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
+      id = randomSession();
       localStorage.setItem(DEVICE_SESSION_KEY, id);
     }
     return id;
   } catch {
-    return "00000000000000000000000000000000";
+    if (!volatileSession) volatileSession = randomSession();
+    return volatileSession;
   }
 }
 
@@ -118,7 +124,7 @@ export async function getSavedBackendUrl(): Promise<string> {
 function backendPath(path: string, method: string): string {
   const url = new URL(path, "https://local.invalid");
   const routes: Record<string, string> = {
-    "/api/ask": method === "POST" ? "/ask/stream" : "/ask",
+    "/api/ask": "/ask",
     "/api/thinking": method === "POST" ? "/thinking/generate" : "/thinking/messages",
     "/api/connections/github": "/connections/github/repository",
   };
@@ -142,6 +148,7 @@ export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {})
     body: init.body ?? (input instanceof Request ? input.body : undefined),
     cache: init.cache || "no-store",
     mode: "cors",
+    credentials: "omit",
   });
 }
 

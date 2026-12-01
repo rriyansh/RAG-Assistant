@@ -21,12 +21,7 @@ export interface ChatComposerProps {
   mode?: "chat" | "agent";
 }
 
-const DEFAULT_PROMPTS = [
-  "What does the document say about data retention?",
-  "Summarize the key recommendations.",
-  "List every action item in section 3.",
-  "Compare the two policy versions.",
-];
+const DEFAULT_PROMPTS: string[] = [];
 
 const ACCENTS: Record<ComposerAccent, { a1: string; a2: string; a3: string; glow: string; ink: string }> = {
   ice: { a1: "#e8f6ff", a2: "#a9dcff", a3: "#5fb2f2", glow: "rgba(95,178,242,.42)", ink: "#06233a" },
@@ -71,7 +66,7 @@ export default function ChatComposer({
   onSubmit,
   disabled = false,
   prompts = DEFAULT_PROMPTS,
-  placeholder = "Ask about your documents...",
+  placeholder = "Message Reso Agent",
   hint = false,
   accent = "ice",
   className,
@@ -168,7 +163,7 @@ export default function ChatComposer({
     };
     id = window.setTimeout(tick, 900);
     return () => window.clearTimeout(id);
-  }, [promptKey, reduced]);
+  }, [promptKey, prompts, reduced]);
 
 
   const sheen = (e: React.PointerEvent<HTMLFormElement>): void => {
