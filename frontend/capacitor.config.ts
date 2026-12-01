@@ -6,7 +6,7 @@ const config: CapacitorConfig = {
   webDir: "out",
   plugins: {
     Keyboard: {
-      resize: "body",
+      resize: "native",
       resizeOnFullScreen: true,
     },
     CapacitorUpdater: {

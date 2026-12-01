@@ -30,3 +30,37 @@ def test_default_reranker_does_not_import_ml_stack(monkeypatch):
     with patch("builtins.__import__", side_effect=guarded_import):
         reranker = Reranker()
     assert reranker._use_cross_encoder is False
+
+
+def test_key_verification_recovers_from_retired_model(monkeypatch):
+    class RetiredModelError(RuntimeError):
+        status_code = 410
+
+    attempts: list[str] = []
+
+    def fake_init(self, api_key, base_url, model, **_kwargs):
+        self.api_key = api_key
+        self.base_url = base_url
+        self.model = model
+
+    def fake_generate(self, _prompt):
+        attempts.append(self.model)
+        if self.model == "retired-model":
+            raise RetiredModelError()
+        return "OK"
+
+    def fake_list(_self):
+        return ["current-chat-model"]
+
+    monkeypatch.setattr("src.llm.provider.LLMProvider.__init__", fake_init)
+    monkeypatch.setattr("src.llm.provider.LLMProvider.generate", fake_generate)
+    monkeypatch.setattr("src.llm.provider.LLMProvider.list_models", fake_list)
+    with TestClient(app) as client:
+        response = client.post(
+            "/keys/test",
+            headers={"X-Reso-Session": "c" * 32},
+            json={"provider": "custom", "api_key": "secret", "base_url": "https://provider.example/v1", "model": "retired-model"},
+        )
+    assert response.status_code == 200
+    assert response.json() == {"valid": True, "provider": "custom", "model": "current-chat-model"}
+    assert attempts == ["retired-model", "current-chat-model"]

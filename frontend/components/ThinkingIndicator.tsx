@@ -88,7 +88,7 @@ export function ThinkingIndicator({
     <div
       role="status"
       aria-live="polite"
-      className="flex items-center gap-2.5 text-sm text-gray-300 select-none"
+      className="thinking-indicator flex items-center gap-2.5 text-sm select-none"
     >
       <style>{`
         @keyframes thinkingTextIn {
@@ -121,15 +121,15 @@ export function ThinkingIndicator({
 
       <span className="inline-flex items-center gap-1" aria-hidden="true">
         <span
-          className="thinking-dot h-1.5 w-1.5 rounded-full bg-[#5FB2F2]"
+          className="thinking-dot h-1.5 w-1.5 rounded-full"
           style={{ animationDelay: "0ms" }}
         />
         <span
-          className="thinking-dot h-1.5 w-1.5 rounded-full bg-[#5FB2F2]"
+          className="thinking-dot h-1.5 w-1.5 rounded-full"
           style={{ animationDelay: "160ms" }}
         />
         <span
-          className="thinking-dot h-1.5 w-1.5 rounded-full bg-[#5FB2F2]"
+          className="thinking-dot h-1.5 w-1.5 rounded-full"
           style={{ animationDelay: "320ms" }}
         />
       </span>

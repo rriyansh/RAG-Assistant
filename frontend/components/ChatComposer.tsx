@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { gsap } from "gsap";
-import { Wand2 } from "lucide-react";
+import { ArrowUp, Wand2 } from "lucide-react";
 import { enhancePrompt } from "@/lib/api";
 
 export type ComposerAccent = "ice" | "ember" | "lime";
@@ -28,26 +28,6 @@ const ACCENTS: Record<ComposerAccent, { a1: string; a2: string; a3: string; glow
   ember: { a1: "#fcc8a6", a2: "#f49d70", a3: "#e07a45", glow: "rgba(224,122,69,.42)", ink: "#3a1606" },
   lime: { a1: "#efffc4", a2: "#c4f26a", a3: "#8fcf2e", glow: "rgba(143,207,46,.38)", ink: "#1c2a05" },
 };
-
-const ICONS: Record<string, string> = {
-  bolt: "....##./...##../..##.../.######/...##../..##.../.##....",
-  arrow: "...#.../..###../.#.#.#./#..#..#/...#.../...#.../...#...",
-};
-
-function PixelIcon({ name }: { name: string }): JSX.Element {
-  const rows = (ICONS[name] ?? "....##./...##../..##.../.######/...##../..##.../.##....").split("/");
-  const cells: Array<[number, number]> = [];
-  rows.forEach((r, y) => {
-    for (let x = 0; x < r.length; x += 1) if (r[x] === "#") cells.push([x, y]);
-  });
-  return (
-    <svg className="ppc-icon" viewBox="0 0 7 7" aria-hidden="true" focusable="false">
-      {cells.map(([x, y], i) => (
-        <rect key={i} x={x + 0.08} y={y + 0.08} width={0.84} height={0.84} rx={0.12} />
-      ))}
-    </svg>
-  );
-}
 
 function useReducedMotion(): boolean {
   const [reduced, setReduced] = React.useState(false);
@@ -241,7 +221,7 @@ export default function ChatComposer({
               disabled={disabled}
               data-ready={empty || disabled ? "false" : "true"}
             >
-              <PixelIcon name="arrow" />
+              <ArrowUp aria-hidden="true" size={18} strokeWidth={2.4} />
             </button>
           </div>
         </div>

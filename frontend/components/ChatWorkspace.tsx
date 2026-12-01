@@ -11,6 +11,8 @@ import { useChat } from "../hooks/useChat";
 import { DEFAULT_RAG_ASSISTANT_LOGO } from "../lib/utils";
 import { FONT_OPTIONS } from "../lib/fonts";
 import { useProfile } from "../hooks/useProfile";
+import { ChevronUp } from "lucide-react";
+import { ThinkingIndicator } from "./ThinkingIndicator";
 
 export default function ChatWorkspace({initialSettings = false}: {initialSettings?: boolean}) {
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
@@ -34,7 +36,6 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
     const viewport = window.visualViewport;
     const syncViewport = () => {
       document.documentElement.style.setProperty("--app-viewport-height", `${viewport?.height ?? window.innerHeight}px`);
-      document.documentElement.style.setProperty("--app-viewport-top", `${viewport?.offsetTop ?? 0}px`);
     };
     syncViewport();
     window.addEventListener("resize", syncViewport);
@@ -45,7 +46,6 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
       viewport?.removeEventListener("resize", syncViewport);
       viewport?.removeEventListener("scroll", syncViewport);
       document.documentElement.style.removeProperty("--app-viewport-height");
-      document.documentElement.style.removeProperty("--app-viewport-top");
     };
   }, []);
   React.useEffect(() => { if (hydrated) setMode(profile.defaultMode ?? "chat"); }, [hydrated, profile.defaultMode]);
@@ -170,9 +170,9 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
 
         <div className="reso-composer-bar border-t border-[#e6e4f0]/10 bg-[#0c0c0e] px-3 py-2 sm:px-4">
           <div className="mx-auto w-full max-w-3xl">
-            {isLoading && <div role="status" className="mb-2 max-h-24 overflow-auto text-xs leading-5 text-[#e6e4f0]/80">
-              <p className="font-semibold motion-safe:animate-pulse">Thinking…</p>
-              {activity.slice(-2).map((line, index) => <p key={index}>{line}</p>)}
+            {isLoading && <div className="chat-thinking mb-2 max-h-24 overflow-auto">
+              <ThinkingIndicator />
+              {activity.slice(-1).map((line, index) => <p className="mt-1 text-xs opacity-60" key={index}>{line}</p>)}
             </div>}
             {error && <p role="alert" className="mb-2 rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-200">{error}</p>}
             <div className="mb-1 flex items-center gap-3 text-xs">
@@ -180,7 +180,7 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
               {mode === "agent" && attachment && <button disabled={isLoading} onClick={() => attach(undefined)} aria-label={`Remove ${attachment.name}`}>{attachment.name} ×</button>}
             </div>
             {profile.workspaceShortcut && <button type="button" className="mb-2 rounded-full border border-white/20 px-3 py-2 text-xs" onClick={() => { openConnectors(profile.actionButton === "connectors"); setSettingsOpen(true); }}>Workspace shortcut</button>}
-            <ChatComposer modePicker={<details className="relative"><summary aria-label="Choose workspace" title="Choose workspace" className="cursor-pointer list-none px-3 py-2">⌃</summary><div className="absolute bottom-full end-0 z-20 grid w-48 rounded-xl bg-[#242328] p-2 text-sm text-white shadow-lg">{(["chat","agent"] as const).map(item => <button type="button" key={item} disabled={isLoading} aria-pressed={mode === item} className="p-2 text-start" onClick={e => {e.currentTarget.closest("details")?.removeAttribute("open");setMode(item)}}>{item === "chat" ? labels.chat : labels.agent}</button>)}<a className="p-2" href="/studio">Build Your Own RAG-AI</a></div></details>} key={mode} draft={mode === "agent" ? connectorDraft : undefined} models={[]} mode={mode} onSubmit={handleSend} disabled={isLoading} />
+            <ChatComposer modePicker={<details className="composer-mode relative"><summary aria-label="Choose workspace" title="Choose workspace" className="grid h-8 w-8 cursor-pointer list-none place-items-center rounded-full"><ChevronUp size={17} strokeWidth={2.2} /></summary><div className="composer-mode-menu absolute bottom-full end-0 z-20 grid w-52 p-1.5 text-sm">{(["chat","agent"] as const).map(item => <button type="button" key={item} disabled={isLoading} aria-pressed={mode === item} className="rounded-xl px-3 py-2.5 text-start" onClick={e => {e.currentTarget.closest("details")?.removeAttribute("open");setMode(item)}}>{item === "chat" ? labels.chat : labels.agent}</button>)}<a className="rounded-xl px-3 py-2.5" href="/studio">Build Your Own RAG-AI</a></div></details>} key={mode} draft={mode === "agent" ? connectorDraft : undefined} models={[]} mode={mode} onSubmit={handleSend} disabled={isLoading} />
           </div>
         </div>
       </div>

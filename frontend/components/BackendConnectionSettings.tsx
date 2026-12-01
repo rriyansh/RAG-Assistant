@@ -47,10 +47,10 @@ export function BackendConnectionSettings() {
 
   return <section className="space-y-4">
     <h3>Backend Connection</h3>
-    <p>Set your current Cloudflare Quick Tunnel URL. Reso checks its health in the background and keeps the interface available when the backend is offline.</p>
+    <p>Enter any public HTTPS backend or tunnel URL. Every chat, key, connector, and configuration request from this device will use that server.</p>
     <form className="space-y-3" onSubmit={save}>
       <label className="block">Backend URL
-        <input className="mt-2 w-full rounded-lg border border-current/20 bg-transparent p-3" type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://example.trycloudflare.com" value={url} onChange={(event) => setUrl(event.target.value)} />
+        <input className="mt-2 w-full rounded-xl border border-current/20 bg-transparent p-3" type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://backend.example.com" value={url} onChange={(event) => setUrl(event.target.value)} />
       </label>
       <div className="flex flex-wrap gap-2">
         <button className="glass-button" type="submit" disabled={busy}>{busy ? "Checking…" : "Save and check"}</button>

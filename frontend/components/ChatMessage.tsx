@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Check, Copy, Download, ExternalLink, FileCode2, FileText, Globe, RotateCcw } from "lucide-react";
+import { Check, Copy, ExternalLink, FileCode2, FileText, Globe, RotateCcw } from "lucide-react";
 import { ChatMessageItem, UserProfile } from "../lib/types";
 import {
   DEFAULT_RAG_ASSISTANT_LOGO,
@@ -148,51 +148,13 @@ export function ChatMessage({
                 onClick={onRegenerate}
                 disabled={isLoading}
                 aria-label="Regenerate response"
-                className="inline-flex items-center rounded-lg border border-[#e6e4f0]/15 bg-[#141417] p-1.5 text-[#e6e4f0]/80 transition hover:text-[#f4f3f8] disabled:opacity-50"
+                className="message-action disabled:opacity-50"
               >
                 <RotateCcw className="h-3 w-3" />
               </button>
             )}
-            <button
-              type="button"
-              onClick={handleCopyText}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#e6e4f0]/15 bg-[#141417] px-2.5 py-1 text-[11px] text-[#e6e4f0]/80 transition hover:border-[#f4f3f8]/40 hover:text-[#f4f3f8]"
-            >
+            <button type="button" onClick={handleCopyText} aria-label={copied ? "Copied" : "Copy response"} title={copied ? "Copied" : "Copy"} className="message-action">
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-              {copied ? "Copied" : "Copy"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                triggerFileDownload(`response_${message.id}.pdf`, message.content, "pdf")
-              }
-              className="inline-flex items-center gap-1 rounded-lg border border-[#e6e4f0]/15 bg-[#141417] px-2.5 py-1 text-[11px] text-[#e6e4f0]/80 transition hover:border-[#f4f3f8]/40 hover:text-[#f4f3f8]"
-            >
-              <Download className="h-3 w-3" />
-              PDF
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                triggerFileDownload(`response_${message.id}.doc`, message.content, "doc")
-              }
-              className="inline-flex items-center gap-1 rounded-lg border border-[#e6e4f0]/15 bg-[#141417] px-2.5 py-1 text-[11px] text-[#e6e4f0]/80 transition hover:border-[#f4f3f8]/40 hover:text-[#f4f3f8]"
-            >
-              <Download className="h-3 w-3" />
-              DOC
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                triggerFileDownload(`response_${message.id}.txt`, message.content, "raw")
-              }
-              className="inline-flex items-center gap-1 rounded-lg border border-[#e6e4f0]/15 bg-[#141417] px-2.5 py-1 text-[11px] text-[#e6e4f0]/80 transition hover:border-[#f4f3f8]/40 hover:text-[#f4f3f8]"
-            >
-              <Download className="h-3 w-3" />
-              TXT
             </button>
 
             {extractedFiles.map((file, idx) => (

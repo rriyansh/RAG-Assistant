@@ -16,7 +16,8 @@ function validBackendUrl(raw: string): string | null {
     if (!(["https:", "http:"].includes(url.protocol))) return null;
     if (url.protocol === "http:" && !["localhost", "127.0.0.1"].includes(url.hostname)) return null;
     if (url.username || url.password || url.search || url.hash) return null;
-    return url.origin.replace(/\/$/, "");
+    const basePath = url.pathname.replace(/\/+$/, "");
+    return `${url.origin}${basePath === "/" ? "" : basePath}`;
   } catch {
     return null;
   }
@@ -141,7 +142,8 @@ export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {})
   headers.set("X-Reso-Session", deviceSession());
   headers.set("X-Reso-Mode", headers.get("X-Reso-Mode") || "agent");
   const origin = await getBackendUrl();
-  return fetch(`${origin}${backendPath(relative, method)}`, {
+  const target = `${origin.replace(/\/$/, "")}${backendPath(relative, method)}`;
+  return fetch(target, {
     ...init,
     method,
     headers,

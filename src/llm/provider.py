@@ -104,6 +104,9 @@ class LLMProvider:
             timeout=timeout,
         )
 
+    def list_models(self) -> list[str]:
+        return [item.id for item in self.client.models.list().data if getattr(item, "id", None)]
+
     def _completion(self, **kwargs: Any):
         for attempt in range(4):
             try:

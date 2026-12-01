@@ -408,7 +408,24 @@ async def test_key(req: KeyTestRequest) -> dict[str, Any]:
         await asyncio.to_thread(p.generate, "OK")
         return {"valid": True, "provider": provider_id, "model": model}
     except Exception as exc:
-        return {"valid": False, "error": str(exc)}
+        status = getattr(exc, "status_code", None)
+        if status in {404, 410}:
+            try:
+                available = await asyncio.to_thread(p.list_models)
+                fallback = next((item for item in available if "instruct" in item.lower() or "chat" in item.lower()), available[0])
+                retry = LLMProvider(api_key=req.api_key, base_url=base_url, model=fallback, max_tokens=8, timeout=15.0)
+                await asyncio.to_thread(retry.generate, "OK")
+                return {"valid": True, "provider": provider_id, "model": fallback}
+            except Exception as fallback_exc:
+                exc = fallback_exc
+                status = getattr(exc, "status_code", status)
+        if status in {401, 403}:
+            message = f"Provider rejected the API key (HTTP {status})."
+        elif isinstance(status, int):
+            message = f"Provider request failed (HTTP {status}). Check the provider, model, and endpoint."
+        else:
+            message = "Provider could not be reached. Check the endpoint and try again."
+        return {"valid": False, "error": message}
 
 
 @router.post("/keys/set", dependencies=[Depends(rate_limit("keys"))])
