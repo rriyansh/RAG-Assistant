@@ -54,7 +54,7 @@ export function OnboardingModal({ isOpen, profile, onUpdateProfile, onComplete }
 
   if (!isOpen) return null;
   return <div className="reso-intro" role="dialog" aria-modal="true" aria-label="Reso Agent setup">
-    <div key={page} className={`reso-intro-sheet ${page === 0 ? "reso-splash" : ""}`}>
+    <div key={page} className={`reso-intro-sheet reso-intro-enter ${page === 0 ? "reso-splash" : ""}`}>
       {page > 1 && <button className="intro-back" disabled={busy} type="button" aria-label="Back" onClick={() => setPage(page - 1)}><ArrowLeft size={20} /></button>}
       <div className="intro-brand"><img src={DEFAULT_RAG_ASSISTANT_LOGO} alt="" />Reso Agent</div>
       {page === 1 && <>
