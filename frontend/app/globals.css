@@ -606,6 +606,11 @@ html[data-font="source-sans-3"] { --font-body: "Source Sans 3", system-ui, sans-
 .preferences-panel :is(input:not([type=checkbox]), select, textarea, button) { border:1px solid var(--border); color:var(--text-primary); background:var(--prefs-control,var(--bg-elevated)); border-radius:10px; padding:8px 12px; }
 .preferences-panel textarea { width:100%; }
 .preferences-panel button:disabled { opacity:.6; }
+@media (max-width: 640px) {
+  .preferences-panel { gap:12px; }
+  .preferences-panel label { align-items:stretch; }
+  .preferences-panel :is(input:not([type=checkbox]), select, textarea, button) { width:100%; min-height:44px; }
+}
 html[data-theme="light"] .settings-dialog[data-settings-home],
 html[data-theme="light"] .settings-dialog[data-connector-sheet] {
   color-scheme:light; --home-bg:#f0eef4; --home-row:#fcfbfe; --home-ink:#17151c; --home-muted:#56515d;
