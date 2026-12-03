@@ -47,7 +47,7 @@ from src.llm.factory import (
 )
 from src.retrieval.hybrid_retriever import hybrid_retrieve
 from src.utils.ttl_cache import TTLCache
-from src.utils.workspace import session_id, workspace_path
+from src.utils.workspace import api_mode, session_id, workspace_path
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -216,15 +216,29 @@ async def ask(req: AskRequest) -> AskResponse:
 async def stream_answer(req: AskRequest, request: Request) -> StreamingResponse:
     async def events():
         try:
-            retrieved = await asyncio.to_thread(hybrid_retrieve, req.question)
-            chunks = retrieved.get("results", retrieved.get("chunks", [])) if isinstance(retrieved, dict) else (retrieved[0] if isinstance(retrieved, tuple) else list(retrieved or []))
-            from src.generation.prompt_builder import build_rag_prompt
+            mode = api_mode.get()
+            chunks: list[Any] = []
+            prompt = req.question
+            system_prompt = (
+                f"You are {req.assistant_name}, a helpful AI assistant. "
+                "Answer directly, accurately, and with useful detail. Use clean Markdown "
+                "headings, lists, tables, and fenced code blocks when they improve readability."
+            )
+            if mode == "agent":
+                retrieved = await asyncio.to_thread(hybrid_retrieve, req.question)
+                chunks = (
+                    retrieved.get("results", retrieved.get("chunks", []))
+                    if isinstance(retrieved, dict)
+                    else (retrieved[0] if isinstance(retrieved, tuple) else list(retrieved or []))
+                )
+                from src.generation.prompt_builder import build_rag_prompt
 
-            prompt = build_rag_prompt(req.question, chunks)
+                prompt = build_rag_prompt(req.question, chunks)
+                system_prompt = f"You are {req.assistant_name}, an accurate grounded assistant."
             llm = create_llm()
             iterator = llm.stream_generate(
                 prompt,
-                system_prompt=f"You are {req.assistant_name}, an accurate grounded assistant.",
+                system_prompt=system_prompt,
             )
             sentinel = object()
             def next_token():
@@ -239,11 +253,26 @@ async def stream_answer(req: AskRequest, request: Request) -> StreamingResponse:
                 if token is sentinel:
                     break
                 yield json.dumps({"type": "token", "content": token}) + "\n"
-            yield json.dumps({"type": "done", "citations": chunks, "source_type": "hybrid"}, default=str) + "\n"
+            yield json.dumps(
+                {
+                    "type": "done",
+                    "citations": chunks,
+                    "source_type": "hybrid" if mode == "agent" else "model",
+                },
+                default=str,
+            ) + "\n"
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            yield json.dumps({"type": "error", "message": str(exc)}) + "\n"
+            status = getattr(exc, "status_code", None)
+            if status in {401, 403}:
+                message = "The active provider rejected the API key. Verify and activate it in Settings."
+            elif status in {404, 410}:
+                message = "The selected model is unavailable. Verify the API key again to select an available model."
+            else:
+                message = "The model request failed. Check the active provider and backend connection."
+            logger.warning("stream request failed provider_status=%s error_type=%s", status, type(exc).__name__)
+            yield json.dumps({"type": "error", "message": message}) + "\n"
 
     return StreamingResponse(events(), media_type="application/x-ndjson")
 

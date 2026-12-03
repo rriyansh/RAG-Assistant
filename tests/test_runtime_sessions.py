@@ -32,7 +32,7 @@ def test_default_reranker_does_not_import_ml_stack(monkeypatch):
     assert reranker._use_cross_encoder is False
 
 
-def test_key_verification_recovers_from_retired_model(monkeypatch):
+def test_key_verification_recovers_from_retired_model_and_activates(monkeypatch, tmp_path):
     class RetiredModelError(RuntimeError):
         status_code = 410
 
@@ -55,12 +55,20 @@ def test_key_verification_recovers_from_retired_model(monkeypatch):
     monkeypatch.setattr("src.llm.provider.LLMProvider.__init__", fake_init)
     monkeypatch.setattr("src.llm.provider.LLMProvider.generate", fake_generate)
     monkeypatch.setattr("src.llm.provider.LLMProvider.list_models", fake_list)
+    monkeypatch.chdir(tmp_path)
     with TestClient(app) as client:
+        headers = {"X-Reso-Session": "c" * 32, "X-Reso-Mode": "chat"}
         response = client.post(
             "/keys/test",
-            headers={"X-Reso-Session": "c" * 32},
-            json={"provider": "custom", "api_key": "secret", "base_url": "https://provider.example/v1", "model": "retired-model"},
+            headers=headers,
+            json={"provider": "custom", "api_key": "secret", "base_url": "https://provider.example/v1", "model": "retired-model", "activate": True},
         )
+        config = client.get("/config", headers=headers)
+        keys = client.get("/keys", headers=headers)
     assert response.status_code == 200
     assert response.json() == {"valid": True, "provider": "custom", "model": "current-chat-model"}
+    assert config.json()["provider"] == "custom"
+    assert config.json()["model"] == "current-chat-model"
+    assert keys.json()["active_provider"] == "custom"
+    assert keys.json()["keys"]["custom"]["configured"] is True
     assert attempts == ["retired-model", "current-chat-model"]

@@ -427,12 +427,6 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
 
       const activeModel =
         testRes.model || DEFAULT_MODELS[targetProvider] || config.model;
-      await saveProviderKey({
-        provider: targetProvider,
-        api_key: apiKeyInput.trim(),
-        model: activeModel,
-        base_url: endpoint,
-      }, keyMode);
       const nextConfig = {
         ...config,
         provider: targetProvider,
@@ -440,7 +434,15 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
         base_url: endpoint,
         model: activeModel,
       };
-      await updateConfig(nextConfig, keyMode);
+      if (!verify) {
+        await saveProviderKey({
+          provider: targetProvider,
+          api_key: apiKeyInput.trim(),
+          model: activeModel,
+          base_url: endpoint,
+        }, keyMode);
+        await updateConfig(nextConfig, keyMode);
+      }
       setConfig(nextConfig);
       setSelectedProvider(targetProvider);
       const updated = await fetchKeys(keyMode);

@@ -56,7 +56,7 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
   const chat = useChat(assistantName, "chat", profile, hydrated);
   const agent = useChat(assistantName, "agent", profile, hydrated);
   const {
-    messages, activity,
+    messages,
     isLoading,
     sendMessage,
     approveToolConsent,
@@ -164,7 +164,18 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
                 />
               ))
             )}
-            {isLoading && <div className="py-3"><ThinkingIndicator /></div>}
+            {isLoading && (
+              <div className="flex items-center gap-3 py-3" aria-label={`${assistantName} is thinking`}>
+                <img
+                  className="h-9 w-9 shrink-0 rounded-full object-cover"
+                  src={profile.assistantLogo ?? DEFAULT_RAG_ASSISTANT_LOGO}
+                  width={36}
+                  height={36}
+                  alt=""
+                />
+                <ThinkingIndicator />
+              </div>
+            )}
             <div ref={messagesEndRef} aria-hidden="true" />
           </div>
         </main>
