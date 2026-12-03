@@ -47,6 +47,15 @@ class PluginEnableRequest(BaseModel):
     enabled: bool
 
 
+class MCPServerCreateRequest(BaseModel):
+    id: str = Field(..., min_length=1, pattern=r"^[a-zA-Z0-9_-]+$")
+    transport: Literal["http", "stdio"] = "http"
+    url: str = ""
+    command: str = ""
+    args: list[str] = Field(default_factory=list)
+    prefix: str = Field(default="mcp_", min_length=1, pattern=r"^[a-zA-Z0-9_]+$")
+
+
 class PluginEnableResponse(BaseModel):
     name: str
     enabled: bool

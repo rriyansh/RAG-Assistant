@@ -29,6 +29,7 @@ from src.api.schemas import (
     KeyDetectRequest,
     KeySetRequest,
     KeyTestRequest,
+    MCPServerCreateRequest,
     PluginEnableRequest,
     PluginInfoSchema,
     PluginsListResponse,
@@ -46,6 +47,7 @@ from src.llm.factory import (
     get_builtin_nvidia_key,
 )
 from src.retrieval.hybrid_retriever import hybrid_retrieve
+from src.agent.mcp import MCPValidationError, mcp_manager
 from src.utils.ttl_cache import TTLCache
 from src.utils.workspace import api_mode, session_id, workspace_path
 
@@ -393,6 +395,31 @@ async def get_plugins() -> PluginsListResponse:
 async def enable_plugin(req: PluginEnableRequest) -> dict[str, Any]:
     registry.set_enabled(req.name, req.enabled)
     return {"name": req.name, "enabled": req.enabled}
+
+
+@router.get("/mcp/servers")
+async def list_mcp_servers() -> dict[str, Any]:
+    return {"servers": mcp_manager.get_servers()}
+
+
+@router.post("/mcp/servers", dependencies=[Depends(rate_limit("connectors"))])
+async def add_mcp_server(req: MCPServerCreateRequest) -> dict[str, Any]:
+    try:
+        if req.transport == "http":
+            return await mcp_manager.add_http_server(req.id, req.url, req.prefix)
+        return await mcp_manager.add_stdio_server(
+            req.id, req.command, req.args, req.prefix
+        )
+    except (MCPValidationError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/mcp/servers/{server_id}")
+async def delete_mcp_server(server_id: str) -> dict[str, Any]:
+    removed = await mcp_manager.remove_server(server_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="MCP server not found")
+    return {"removed": True, "id": server_id}
 
 
 @router.get("/keys", dependencies=[Depends(rate_limit("keys"))])

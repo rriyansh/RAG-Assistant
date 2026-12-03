@@ -22,7 +22,9 @@ npm --prefix frontend install
 
 On Windows, create the environment with `py -3.11 -m venv .venv` and activate it in PowerShell with `.\.venv\Scripts\Activate.ps1`.
 
-For hosted NVIDIA chat, put your `NVIDIA_API_KEY` in the root `.env` and keep `LLM_PROVIDER=nvidia`. This lets visitors use the backend operator's key, subject to its quota and billing. For a personal provider key, start the app and open **Settings → API Keys**.
+For hosted NVIDIA chat, put your `NVIDIA_API_KEY` in the root `.env` and keep `LLM_PROVIDER=nvidia`. For Kilo Gateway, set `LLM_PROVIDER=kilo` and `KILO_API_KEY`, or select **Kilo Gateway** under **Settings → API Keys** for Chat or Agent mode. The default Kilo model uses its free tier; live availability and rate limits are controlled by Kilo.
+
+Remote MCP servers can be connected from **Settings → Connectors & Tools → MCP servers**. Discovered MCP tools are registered for Agent mode and continue to use Reso's explicit consent step before execution.
 
 Start the API in the activated Python environment:
 

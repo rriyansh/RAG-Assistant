@@ -74,6 +74,7 @@ const PROVIDERS = [
   { id: "gemini", label: "Google Gemini" },
   { id: "openai", label: "OpenAI" },
   { id: "openrouter", label: "OpenRouter" },
+  { id: "kilo", label: "Kilo Gateway" },
   { id: "anthropic", label: "Anthropic Claude" },
   { id: "mistral", label: "Mistral AI" },
   { id: "ollama", label: "Ollama (Local)" },
@@ -88,6 +89,7 @@ const DEFAULT_MODELS: Record<string, string> = {
   groq: "llama-3.3-70b-versatile",
   gemini: "gemini-2.0-flash",
   openrouter: "openrouter/free",
+  kilo: "z-ai/glm-5:free",
   openai: "gpt-4o-mini",
   anthropic: "claude-3-5-sonnet-latest",
   mistral: "mistral-large-latest",
@@ -164,6 +166,7 @@ function ConnectorBrandLogo({ id }: { id: string }) {
 
 function ProviderBrandLogo({ provider }: { provider: string }) {
   if (provider === "custom") return <Plug aria-hidden className="h-5 w-5 shrink-0" />;
+  if (provider === "kilo") return <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-[#f4f3f8] text-xs font-black text-[#141417]">K</span>;
   const icon = provider === "anthropic" ? "claude" : provider;
   return <img src={`/providers/${icon}.svg`} alt="" className="h-7 w-7 shrink-0 rounded-md bg-white p-1 object-contain" />;
 }
@@ -174,6 +177,20 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
   const [localeError, setLocaleError] = useState("");
   const [settingsQuery, setSettingsQuery] = useState("");
   const [activeTab, showTab] = useState<TabKey | null>(null);
+  const [mcpServers, setMcpServers] = useState<Array<{id:string; status:string; tool_count:number; url_or_command:string}>>([]);
+  const [mcpId, setMcpId] = useState("");
+  const [mcpUrl, setMcpUrl] = useState("");
+  const [mcpStatus, setMcpStatus] = useState("");
+  useEffect(() => {
+    if (activeTab !== "tools") return;
+    void apiFetch("/api/mcp/servers")
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || data.detail || "Could not load MCP servers");
+        setMcpServers(data.servers || []);
+      })
+      .catch(error => setMcpStatus(error instanceof Error ? error.message : "Could not load MCP servers"));
+  }, [activeTab]);
   const {
     profile,
     update: updateProfile,
@@ -545,7 +562,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
             {([
               ["Subscription", [["premium", "Premium", Sparkles]]],
               ["App", [["appearance", "Appearance", Monitor], ["haptics", "Haptics", Smartphone], ["notifications", "Notifications", Bell], ["widget", "Widget", LayoutGrid], ["action", "Configure Action Button", Zap], ["language", labels.appLanguage, Globe]]],
-              ["AI Assistant", [["customize", "Customize Assistant", Sliders], ["connectors", "Connectors & Tools", Plug], ["behavior", "Behavior & Autonomy", Brain], ["privacy", "Privacy & Safety", Shield], ["memory", "Data & Memory", Database], ["keys", "API Keys", Key], ["model", "Model", Sliders]]],
+              ["AI Assistant", [["customize", "Customize Assistant", Sliders], ["tools", "Connectors & MCP Tools", Plug], ["behavior", "Behavior & Autonomy", Brain], ["privacy", "Privacy & Safety", Shield], ["memory", "Data & Memory", Database], ["keys", "API Keys", Key], ["model", "Model", Sliders]]],
               ["Data & History", [["shared", "Shared Conversations", Link2], ["data", "Data Controls", Database], ["storage", "Storage", Folder], ["usage", "Usage and Limits", Gauge]]],
               ["Advanced", [["advanced", "Advanced", SlidersHorizontal], ["skills", "Skills", Sparkles]]],
               ["Connection", [["backend", "Backend Connection", Link2]]],
@@ -578,7 +595,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
             <label>Other reply language<input maxLength={40} placeholder="e.g. pt-BR" value={localeCode} onChange={e => setLocaleCode(e.target.value)} /></label><button type="submit">Apply</button>
           </form>{localeError && <p role="alert">{localeError}</p>}<p>Core interface labels follow the app language. You can choose a different language for assistant replies.</p></>}
           {activeTab === "customize" && <><h3>Customize Assistant</h3><button onClick={() => setActiveTab("profile")}>Assistant Name &amp; Avatar</button><label>Persona &amp; Tone<select value={profile.tone ?? "formal"} onChange={e => updateProfile({tone:e.target.value as typeof profile.tone})}><option value="formal">Formal</option><option value="casual">Casual</option><option value="technical">Technical</option></select></label><label>System Instructions<textarea rows={5} maxLength={2000} value={profile.instructions ?? ""} onChange={e => updateProfile({instructions:e.target.value})} /></label></>}
-          {activeTab === "tools" && <><h3>Connectors &amp; Tools</h3><button onClick={() => setActiveTab("connectors")}>Manage connectors</button><p>Code execution and device file access are unavailable in this deployment. Connected services have their own access controls.</p></>}
+          {activeTab === "tools" && <><h3>Connectors &amp; Tools</h3><button onClick={() => setActiveTab("connectors")}>Manage connectors</button><h3>MCP servers</h3><p>Connect a remote Streamable HTTP or SSE MCP server. Its tools become available in Agent mode and require approval before execution.</p><button type="button" onClick={async()=>{try{const response=await apiFetch("/api/mcp/servers");const data=await response.json();if(!response.ok)throw new Error(data.message||data.detail||"Could not load MCP servers");setMcpServers(data.servers||[]);setMcpStatus("");}catch(error){setMcpStatus(error instanceof Error?error.message:"Could not load MCP servers");}}}>Refresh servers</button><form onSubmit={async event=>{event.preventDefault();setMcpStatus("Connecting…");try{const response=await apiFetch("/api/mcp/servers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:mcpId,transport:"http",url:mcpUrl,prefix:`mcp_${mcpId.replace(/[^a-zA-Z0-9_]/g,"_")}_`})});const data=await response.json();if(!response.ok)throw new Error(data.message||data.detail||"MCP connection failed");setMcpServers(current=>[...current.filter(server=>server.id!==data.id),data]);setMcpId("");setMcpUrl("");setMcpStatus(`Connected ${data.tool_count} tools.`);}catch(error){setMcpStatus(error instanceof Error?error.message:"MCP connection failed");}}} className="grid gap-3"><label>Server ID<input required pattern="[A-Za-z0-9_-]+" value={mcpId} onChange={event=>setMcpId(event.target.value)} placeholder="my-server" /></label><label>HTTPS MCP URL<input required type="url" value={mcpUrl} onChange={event=>setMcpUrl(event.target.value)} placeholder="https://server.example/mcp" /></label><button type="submit">Connect MCP server</button></form>{mcpStatus&&<p role="status">{mcpStatus}</p>}<div className="settings-group">{mcpServers.map(server=><div key={server.id} className="flex items-center gap-3 px-4 py-3"><span><strong>{server.id}</strong><small className="block opacity-70">{server.status} · {server.tool_count} tools</small></span><button className="ml-auto" type="button" onClick={async()=>{const response=await apiFetch(`/api/mcp/servers/${encodeURIComponent(server.id)}`,{method:"DELETE"});if(response.ok)setMcpServers(current=>current.filter(item=>item.id!==server.id));}}>Disconnect</button></div>)}</div></>}
           {activeTab === "behavior" && <><h3>Behavior &amp; Autonomy</h3><p>Agent can use available read tools. External write tools require human approval.</p><p>Full automation and daily action caps are unavailable.</p></>}
           {activeTab === "privacy" && <><h3>Privacy &amp; Safety</h3><p>Model provider filters apply. Reso does not offer filter overrides, automatic PII masking, or a configurable prompt-injection filter.</p><button onClick={() => setActiveTab("security")}>Read Security, Privacy &amp; Terms</button></>}
           {activeTab === "memory" && <><h3>Data &amp; Memory</h3><label><input type="checkbox" checked={!!profile.rememberChats} onChange={e => updateProfile({rememberChats:e.target.checked})} /> Restore Chat and Agent conversations on this browser</label><label>Chat History Retention<select value={profile.retention ?? "30"} onChange={e => updateProfile({retention:e.target.value as typeof profile.retention})}><option value="30">30 days</option><option value="90">90 days</option><option value="forever">Forever</option></select></label><p>Stored on this browser when enabled. Recent turns are used as context when you continue a conversation.</p></>}
@@ -985,6 +1002,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
                     ["grok", "xAI Grok", "Use Grok for chat, reasoning, and code generation."],
                     ["gemini", "Google Gemini", "Connect Gemini for chat and agent requests."],
                     ["openai", "OpenAI", "Use your OpenAI API key for chat and tool calling."],
+                    ["kilo", "Kilo Gateway", "One OpenAI-compatible gateway for free-tier chat, streaming, and agent tool calling."],
                   ] as const).map(([id, label, description]) => <div key={id} className="provider-entry">
                     <div className="catalog-entry">
                       <div className="flex min-w-0 items-start gap-3">

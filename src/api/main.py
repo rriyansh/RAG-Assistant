@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.agent import register_internal_plugins
 from src.agent.connectors import connector_manager
+from src.agent.mcp import mcp_manager
 from src.api.routes import router
 from src.utils.config import validate_startup_config
 from src.utils.logger import configure_logging
@@ -37,10 +38,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Initializing RAG Assistant internal tools and service connectors...")
     register_internal_plugins()
     await connector_manager.startup()
+    await mcp_manager.startup()
     try:
         yield
     finally:
         logger.info("Shutting down connectors...")
+        await mcp_manager.shutdown()
         await connector_manager.shutdown()
 
 
