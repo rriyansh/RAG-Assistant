@@ -13,7 +13,6 @@ import { FONT_OPTIONS } from "../lib/fonts";
 import { useProfile } from "../hooks/useProfile";
 import { ChevronUp } from "lucide-react";
 import { ThinkingIndicator } from "./ThinkingIndicator";
-import { fetchConnectors } from "../lib/api";
 
 export default function ChatWorkspace({initialSettings = false}: {initialSettings?: boolean}) {
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
@@ -72,17 +71,6 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
     return () => window.removeEventListener("popstate", restorePage);
   }, []);
   const [connectorNotice, setConnectorNotice] = useState("");
-  const [connectorStateReady, setConnectorStateReady] = useState(false);
-  const [hasConfiguredConnectors, setHasConfiguredConnectors] = useState(false);
-  React.useEffect(() => {
-    if (!hydrated) return;
-    let active = true;
-    void fetchConnectors()
-      .then((items) => { if (active) setHasConfiguredConnectors(items.some((item) => item.connected || (item.built_in && item.enabled))); })
-      .catch(() => { if (active) setHasConfiguredConnectors(false); })
-      .finally(() => { if (active) setConnectorStateReady(true); });
-    return () => { active = false; };
-  }, [hydrated]);
   React.useEffect(() => {
     const url = new URL(window.location.href);
     if (/^\/settings(?:\/|$)/.test(url.pathname)) setSettingsOpen(true);
@@ -117,7 +105,7 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
     sendMessage(query, [], undefined, mode === "agent" ? attachment?.id : undefined, true);
   };
 
-  const showOnboarding = hydrated && connectorStateReady && !isOnboarded && !hasConfiguredConnectors;
+  const showOnboarding = hydrated && !isOnboarded;
   const activeFontFamily =
     FONT_OPTIONS.find(option => option.id === profile.font)?.family ?? "'DM Sans', sans-serif";
   React.useEffect(() => {
@@ -176,16 +164,13 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
                 />
               ))
             )}
+            {isLoading && <div className="py-3"><ThinkingIndicator /></div>}
             <div ref={messagesEndRef} aria-hidden="true" />
           </div>
         </main>
 
         <div className="reso-composer-bar border-t border-[#e6e4f0]/10 bg-[#0c0c0e] px-3 py-2 sm:px-4">
           <div className="mx-auto w-full max-w-3xl">
-            {isLoading && <div className="chat-thinking mb-2 max-h-24 overflow-auto">
-              <ThinkingIndicator />
-              {activity.slice(-1).map((line, index) => <p className="mt-1 text-xs opacity-60" key={index}>{line}</p>)}
-            </div>}
             {error && <p role="alert" className="mb-2 rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-200">{error}</p>}
             <div className="mb-1 flex items-center gap-3 text-xs">
               {mode === "agent" && <button aria-label="Add connector" title="Add connector" disabled={isLoading} onClick={() => { openConnectors(true); setSettingsOpen(true); }} className="px-3 py-2 text-xl">+</button>}

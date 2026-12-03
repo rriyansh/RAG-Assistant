@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from src.agent.connectors import ConnectorError, connector_manager
@@ -217,7 +217,7 @@ async def stream_answer(req: AskRequest, request: Request) -> StreamingResponse:
     async def events():
         try:
             retrieved = await asyncio.to_thread(hybrid_retrieve, req.question)
-            chunks = retrieved.get("results", retrieved.get("chunks", [])) if isinstance(retrieved, dict) else list(retrieved or [])
+            chunks = retrieved.get("results", retrieved.get("chunks", [])) if isinstance(retrieved, dict) else (retrieved[0] if isinstance(retrieved, tuple) else list(retrieved or []))
             from src.generation.prompt_builder import build_rag_prompt
 
             prompt = build_rag_prompt(req.question, chunks)
@@ -248,51 +248,16 @@ async def stream_answer(req: AskRequest, request: Request) -> StreamingResponse:
     return StreamingResponse(events(), media_type="application/x-ndjson")
 
 
-def _ollama_url(raw: str) -> str:
-    from urllib.parse import urlparse
-    value = raw.strip().rstrip("/")
-    parsed = urlparse(value)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise ValueError("Enter a valid Ollama URL.")
-    if parsed.hostname not in {"localhost", "127.0.0.1", "host.docker.internal"}:
-        raise ValueError("Ollama URL must point to a local server.")
-    return value.removesuffix("/v1")
-
-
-@router.get("/ollama/models")
-async def ollama_models(url: str = Query("http://localhost:11434")) -> dict[str, Any]:
-    def discover() -> list[str]:
-        import requests
-        response = requests.get(f"{_ollama_url(url)}/api/tags", timeout=10)
-        response.raise_for_status()
-        return [str(item["name"]) for item in response.json().get("models", []) if item.get("name")]
-
-    try:
-        return {"models": await asyncio.wait_for(asyncio.to_thread(discover), timeout=10)}
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except TimeoutError as exc:
-        raise HTTPException(status_code=504, detail="Ollama did not respond within 10 seconds.") from exc
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Ollama not reachable at this URL — is it running?") from exc
-
-
 @router.get("/models")
-async def models(provider: str | None = None, base_url: str | None = None) -> dict[str, Any]:
+async def models() -> dict[str, Any]:
     def discover() -> list[str]:
         import requests
 
         cfg = _read_json(CONFIG_PATH)
-        selected_provider = provider or str(cfg.get("provider", "nvidia"))
-        selected_url = base_url or str(cfg.get("base_url") or PROVIDER_BASE_URLS.get(selected_provider, ""))
-        if selected_provider == "ollama":
-            import requests
-            response = requests.get(f"{_ollama_url(selected_url)}/api/tags", timeout=10)
-            response.raise_for_status()
-            return [str(item["name"]) for item in response.json().get("models", []) if item.get("name")]
-        base_url = selected_url.rstrip("/")
+        provider = str(cfg.get("provider", "nvidia"))
+        base_url = str(cfg.get("base_url") or PROVIDER_BASE_URLS.get(provider, "")).rstrip("/")
         keys = _read_json(KEYS_PATH)
-        entry = keys.get(selected_provider, {})
+        entry = keys.get(provider, {})
         api_key = entry.get("api_key", "") if isinstance(entry, dict) else ""
         response = requests.get(f"{base_url}/models", headers={"Authorization": f"Bearer {api_key}"}, timeout=10)
         response.raise_for_status()
@@ -302,8 +267,8 @@ async def models(provider: str | None = None, base_url: str | None = None) -> di
         return {"models": await asyncio.to_thread(discover)}
     except Exception:
         cfg = _read_json(CONFIG_PATH)
-        selected_provider = provider or str(cfg.get("provider", "nvidia"))
-        return {"models": [PROVIDER_DEFAULT_MODELS.get(selected_provider, "gpt-4o-mini")]}
+        provider = str(cfg.get("provider", "nvidia"))
+        return {"models": [PROVIDER_DEFAULT_MODELS.get(provider, "gpt-4o-mini")]}
 
 
 @router.get("/connectors", response_model=ConnectorsListResponse, dependencies=[Depends(rate_limit("connectors"))])
@@ -430,6 +395,15 @@ async def test_key(req: KeyTestRequest) -> dict[str, Any]:
         provider_id, "https://api.openai.com/v1"
     )
     model = req.model or PROVIDER_DEFAULT_MODELS.get(provider_id, "gpt-4o-mini")
+    def verified(active_model: str) -> dict[str, Any]:
+        if req.activate:
+            keys = _read_json(KEYS_PATH)
+            keys[provider_id] = {"api_key": req.api_key, "base_url": base_url, "model": active_model}
+            _write_json(KEYS_PATH, keys)
+            config = _read_json(CONFIG_PATH)
+            config.update(provider=provider_id, base_url=base_url, model=active_model)
+            _write_json(CONFIG_PATH, config)
+        return {"valid": True, "provider": provider_id, "model": active_model}
     try:
         from src.llm.provider import LLMProvider
 
@@ -440,8 +414,8 @@ async def test_key(req: KeyTestRequest) -> dict[str, Any]:
             max_tokens=8,
             timeout=15.0,
         )
-        await asyncio.wait_for(asyncio.to_thread(p.generate, "OK"), timeout=5)
-        return {"valid": True, "provider": provider_id, "model": model}
+        await asyncio.to_thread(p.generate, "OK")
+        return verified(model)
     except Exception as exc:
         status = getattr(exc, "status_code", None)
         if status in {404, 410}:
@@ -450,7 +424,7 @@ async def test_key(req: KeyTestRequest) -> dict[str, Any]:
                 fallback = next((item for item in available if "instruct" in item.lower() or "chat" in item.lower()), available[0])
                 retry = LLMProvider(api_key=req.api_key, base_url=base_url, model=fallback, max_tokens=8, timeout=15.0)
                 await asyncio.to_thread(retry.generate, "OK")
-                return {"valid": True, "provider": provider_id, "model": fallback}
+                return verified(fallback)
             except Exception as fallback_exc:
                 exc = fallback_exc
                 status = getattr(exc, "status_code", status)

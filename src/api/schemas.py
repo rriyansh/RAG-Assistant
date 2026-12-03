@@ -108,6 +108,7 @@ class KeyDetectRequest(BaseModel):
 class KeyTestRequest(BaseModel):
     provider: str
     api_key: str
+    activate: bool = False
     base_url: str | None = None
     model: str | None = None
 

@@ -71,7 +71,7 @@ def create_llm() -> LLMProvider:
     cfg = _read_json(CONFIG_PATH)
     provider = str(cfg.get("provider") or os.getenv("LLM_PROVIDER") or get_settings().llm_provider or "nvidia").lower()
     saved_entry = get_key(provider)
-    if not saved_entry.get("api_key"):
+    if not cfg.get("provider") and not saved_entry.get("api_key"):
         provider = next((name for name, state in list_keys().items() if state.get("configured")), provider)
         saved_entry = get_key(provider)
     user_key = ""

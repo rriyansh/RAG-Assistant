@@ -201,10 +201,12 @@ export async function testProviderKey(payload: {
   api_key: string;
   base_url?: string;
   model?: string;
+  activate?: boolean;
+  scope?: "chat" | "agent";
 }): Promise<{ valid: boolean; model?: string; error?: string }> {
   const res = await apiFetch("/api/keys/test", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Reso-Mode": payload.scope || "chat" },
     body: JSON.stringify(payload),
   });
   return handleJson<{ valid: boolean; model?: string; error?: string }>(res);
