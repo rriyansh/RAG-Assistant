@@ -19,6 +19,50 @@ export const LEGACY_ASSISTANT_LOGO =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none"><rect x="3" y="3" width="114" height="114" rx="25" stroke="#f4f3f8" stroke-opacity="0.22" stroke-width="2"/><path d="M60 18C42 18 28 32 28 50C28 63 36 74 47 79L42 98L60 88L78 98L73 79C84 74 92 63 92 50C92 32 78 18 60 18Z" fill="#f4f3f8"/><path d="M46 48L55 54L46 60V48Z" fill="#0c0c0e"/><path d="M74 48L65 54L74 60V48Z" fill="#0c0c0e"/><path d="M52 68H68L60 75L52 68Z" fill="#0c0c0e"/></svg>`
   );
 
+export const INBUILT_USER_PFPS: Array<{
+  id: string;
+  label: string;
+  gender: "boy" | "girl";
+  url: string;
+}> = [
+  {
+    id: "pfp-leo",
+    label: "Leo",
+    gender: "boy",
+    url: "/portraits/pfp-leo.webp",
+  },
+  {
+    id: "pfp-max",
+    label: "Max",
+    gender: "boy",
+    url: "/portraits/pfp-max.webp",
+  },
+  {
+    id: "pfp-kai",
+    label: "Kai",
+    gender: "boy",
+    url: "/portraits/pfp-kai.webp",
+  },
+  {
+    id: "pfp-maya",
+    label: "Maya",
+    gender: "girl",
+    url: "/portraits/pfp-maya.webp",
+  },
+  {
+    id: "pfp-zoe",
+    label: "Zoe",
+    gender: "girl",
+    url: "/portraits/pfp-zoe.webp",
+  },
+  {
+    id: "pfp-aria",
+    label: "Aria",
+    gender: "girl",
+    url: "/portraits/pfp-aria.webp",
+  },
+];
+
 export const INBUILT_ASSISTANT_LOGOS: Array<{
   id: string;
   label: string;
@@ -29,6 +73,32 @@ export const INBUILT_ASSISTANT_LOGOS: Array<{
     label: "Dino",
     url: CODES_ICON_SVG_PATH,
   },
+  {
+    id: "reso- emblem",
+    label: "Reso Core",
+    url: CODES_ICON_SVG_PATH,
+  },
+  {
+    id: "dragon-crest",
+    label: "Dragon Emblem",
+    url: "/portraits/dragon-crest.webp",
+  },
+  {
+    id: "neural-core",
+    label: "Neural Core",
+    url: "/portraits/neural-core.webp",
+  },
+  {
+    id: "eclipse-ai",
+    label: "Eclipse",
+    url: "/portraits/eclipse-ai.webp",
+  },
+  {
+    id: "spark-vertex",
+    label: "Vertex",
+    url: "/portraits/spark-vertex.webp",
+  },
+  { id: "pip", label: "Pip", url: "/portraits/pip.webp" },
 ];
 
 export function detectProviderFromKeyString(rawKey: string): string | null {
