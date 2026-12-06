@@ -42,6 +42,12 @@ Open the [workspace](http://localhost:3000), complete onboarding, and send a mes
 
 **Docker alternative.** After configuring `.env`, run `docker compose up --build api frontend`. The web app uses port 3000 and the API uses port 8000. Compose mounts the host's `data/` directory into the API container so its files survive container replacement.
 
+## Google sign-in and onboarding
+
+Personal chat can start locally. To enable Google sign-in for personal and
+company workspaces, finish the [Google Auth setup](docs/google-sign-in.md) and
+test the callback on your actual frontend domain.
+
 ## Connect your model
 
 In **Settings → API Keys**, select **Chat** or **Agent**, choose your provider,

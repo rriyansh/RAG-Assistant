@@ -155,3 +155,5 @@ html[data-theme="light"] .co-danger .co-text { color: #952e4d; }
   .co-identity { grid-column: span 2; }
   .co-columns { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 }
+
+.co-auth .co-oauth { margin-top: .9rem; }

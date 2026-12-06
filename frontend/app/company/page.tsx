@@ -6,6 +6,8 @@ import type { Session } from "@supabase/supabase-js";
 import { ArrowLeft, ArrowUp, BookOpen, Building2, FileText, KeyRound, Loader2, Plus, ShieldCheck, Trash2, Upload, UserRound, UsersRound } from "lucide-react";
 import { companyApiConfigured, companyRequest } from "@/lib/company-api";
 import { getSupabaseClient, isAuthConfigured } from "@/lib/supabase-client";
+import { authCallbackUrl } from "@/lib/auth-callback";
+import { startOAuth } from "@/lib/start-oauth";
 import "./company.css";
 
 interface Company { id: string; name: string; role: string }
@@ -24,11 +26,26 @@ function AccountForm() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [failed, setFailed] = useState(false);
+  const locked = useRef(false);
+
+  async function google() {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(true); setFailed(false); setNotice("");
+    try {
+      await startOAuth("google", "company");
+    } catch {
+      locked.current = false;
+      setBusy(false); setFailed(true);
+      setNotice("Google sign-in is unavailable. Check that Google is enabled or sign in with email.");
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const client = getSupabaseClient();
-    if (!client || busy) return;
+    if (!client || locked.current) return;
+    locked.current = true;
     setBusy(true);
     setNotice("");
     setFailed(false);
@@ -36,7 +53,7 @@ function AccountForm() {
       if (create) {
         const { data, error } = await client.auth.signUp({
           email: email.trim(), password,
-          options: { emailRedirectTo: new URL("/company/", window.location.origin).href },
+          options: { emailRedirectTo: authCallbackUrl(window.location.origin, "company") },
         });
         if (error) throw error;
         if (!data.session) setNotice("Check your inbox to confirm your email, then sign in.");
@@ -50,6 +67,7 @@ function AccountForm() {
       setNotice(create ? "Could not create an account. Check your email and password, or try signing in."
         : "Could not sign in. Check your password and whether you confirmed your email.");
     } finally {
+      locked.current = false;
       setBusy(false);
     }
   }
@@ -57,7 +75,8 @@ function AccountForm() {
     <section className="co-panel co-auth" aria-labelledby="co-auth-title">
       <KeyRound size={23} aria-hidden />
       <h2 id="co-auth-title">{create ? "Create an account" : "Sign in"}</h2>
-      <p>Use your email to open your company workspace.</p>
+      <p>Sign in to open your company workspace.</p>
+      <button type="button" className="co-secondary co-oauth" disabled={busy} onClick={() => void google()}>Continue with Google</button>
       <form onSubmit={submit}>
         <label>Email<input type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
         <label>Password<input type="password" autoComplete={create ? "new-password" : "current-password"}
@@ -84,6 +103,7 @@ function CompanySpace({ company, me, onRemoved }: { company: Company; me: string
   const [busy, setBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const requests = useRef<AbortController | null>(null);
+  const mutation = useRef(false);
   const owner = company.role === "owner";
   const path = `/${key(company.id)}`;
 
@@ -104,11 +124,12 @@ function CompanySpace({ company, me, onRemoved }: { company: Company; me: string
 
   async function act(label: string, fn: (signal: AbortSignal) => Promise<void>) {
     const signal = requests.current?.signal;
-    if (!signal || signal.aborted || busy) return;
+    if (!signal || signal.aborted || mutation.current) return;
+    mutation.current = true;
     setBusy(label); setNotice(""); setFailed(false);
     try { await fn(signal); }
     catch (error) { if (!signal.aborted) { setFailed(true); setNotice(errorText(error)); } }
-    finally { if (!signal.aborted) setBusy(null); }
+    finally { mutation.current = false; if (!signal.aborted) setBusy(null); }
   }
   function docName(doc: Doc) { return doc.title ?? doc.filename ?? doc.name ?? "Document"; }
   async function documents(signal: AbortSignal) {
@@ -247,6 +268,9 @@ function SignedIn({ session, signOut }: { session: Session; signOut: () => Promi
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState("");
   const lifecycle = useRef<AbortController | null>(null);
+  const creating = useRef(false);
+  const signingOut = useRef(false);
+  const [signingOutBusy, setSigningOutBusy] = useState(false);
   useEffect(() => {
     const ctrl = new AbortController();
     lifecycle.current = ctrl;
@@ -264,14 +288,23 @@ function SignedIn({ session, signOut }: { session: Session; signOut: () => Promi
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const signal = lifecycle.current?.signal;
-    if (!signal || signal.aborted || !name.trim() || busy) return;
+    if (!signal || signal.aborted || !name.trim() || creating.current) return;
+    creating.current = true;
     setBusy(true); setNotice(""); setFailed(false);
     try {
       const created = await companyRequest<Company>("", {...json("POST", {name: name.trim()}), signal});
       if (!signal.aborted) { setCompanies(previous => [...previous, created]); setActive(created.id); setName(""); }
     } catch (error) {
       if (!signal.aborted) { setFailed(true); setNotice(errorText(error)); }
-    } finally { if (!signal.aborted) setBusy(false); }
+    } finally { creating.current = false; if (!signal.aborted) setBusy(false); }
+  }
+  async function leave() {
+    if (signingOut.current) return;
+    signingOut.current = true;
+    setSigningOutBusy(true);
+    try { await signOut(); }
+    catch { setFailed(true); setNotice("Could not sign out. Try again."); }
+    finally { signingOut.current = false; setSigningOutBusy(false); }
   }
   return (
     <>
@@ -282,7 +315,7 @@ function SignedIn({ session, signOut }: { session: Session; signOut: () => Promi
             try { await navigator.clipboard.writeText(me); setFailed(false); setNotice("Account ID copied."); }
             catch { setFailed(false); setNotice(`Your account ID: ${me}`); }
           }}>Copy account ID</button>}
-          <button type="button" className="co-text" onClick={() => void signOut().catch(() => {setFailed(true);setNotice("Could not sign out. Try again.");})}>Sign out</button>
+          <button type="button" className="co-text" disabled={signingOutBusy} onClick={() => void leave()}>Sign out</button>
         </div>
         <label>Workspace<select aria-label="Workspace" value={active} onChange={event => setActive(event.target.value)} disabled={loading || !companies.length}>
           {!companies.length && <option value="">{loading ? "Loading…" : "No company workspaces"}</option>}
@@ -329,7 +362,7 @@ export default function CompanyPage() {
         {!configured ? <section className="co-panel co-auth"><h2>Company workspace isn’t set up</h2><p>This deployment needs an approved company API and sign-in provider before it can accept company documents.</p></section>
           : loading ? <p role="status">Checking sign-in…</p>
           : session ? <SignedIn key={session.user.id} session={session} signOut={async () => {
-            const result = await getSupabaseClient()?.auth.signOut();
+            const result = await getSupabaseClient()?.auth.signOut({ scope: "local" });
             if (result?.error) throw result.error;
             setSession(null);
           }} /> : <AccountForm />}

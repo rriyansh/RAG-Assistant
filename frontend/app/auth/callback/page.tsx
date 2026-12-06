@@ -1,57 +1,40 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getSupabaseClient, isAuthConfigured } from "@/lib/supabase-client";
+import { createAuthCompleter } from "@/lib/auth-callback";
+import { getSupabaseClient } from "@/lib/supabase-client";
+
+const completeSignIn = createAuthCompleter(
+  () => window.location.search,
+  // Drop the entire query and fragment before making requests or showing any UI.
+  () => window.history.replaceState(window.history.state, "", window.location.pathname),
+  async (code) => {
+    const client = getSupabaseClient();
+    if (!client) return false;
+    const { data, error } = await client.auth.exchangeCodeForSession(code);
+    return !error && Boolean(data.session);
+  },
+);
+
+type Result = Awaited<ReturnType<typeof completeSignIn>>;
 
 export default function AuthCallback() {
-  const [status, setStatus] = useState<"loading" | "ok" | "error">("loading");
-  const [detail, setDetail] = useState<string>("");
+  const [result, setResult] = useState<Result>();
   useEffect(() => {
-    if (!isAuthConfigured()) {
-      setStatus("error");
-      setDetail("Google login is not configured on this deployment.");
-      return;
-    }
-    const client = getSupabaseClient();
-    if (!client) {
-      setStatus("error");
-      setDetail("Supabase client unavailable.");
-      return;
-    }
-    const search = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
-    const code = search.get("code");
-    const error = search.get("error");
-    if (error) {
-      setStatus("error");
-      setDetail(search.get("error_description") || "OAuth error.");
-      return;
-    }
-    if (!code) {
-      setStatus("error");
-      setDetail("No authorization code received.");
-      return;
-    }
-    client.auth.exchangeCodeForSession(code).then(({ data, error: err }) => {
-      if (err || !data.session) {
-        setStatus("error");
-        setDetail(err?.message || "Could not complete sign-in.");
-        return;
-      }
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.delete("code");
-        url.searchParams.delete("error");
-        url.searchParams.delete("error_description");
-        url.searchParams.delete("state");
-        url.searchParams.delete("auth_user_id");
-        url.searchParams.delete("code_verifier");
-        window.history.replaceState(window.history.state, "", url.toString());
-      } catch {}
-      setStatus("ok");
-      setTimeout(() => { window.location.replace("/"); }, 400);
+    let active = true;
+    void completeSignIn().then((next) => {
+      if (!active) return;
+      if (next.status === "ok") window.location.replace(next.destination);
+      else setResult(next);
     });
+    return () => { active = false; };
   }, []);
-  if (status === "loading") return <p>Completing sign-in…</p>;
-  if (status === "ok") return <p>Signed in. Redirecting…</p>;
-  return <p role="alert">Sign-in failed: {detail}</p>;
+
+  return <main className="mx-auto max-w-md px-6 py-20">
+    <h1 className="text-xl font-semibold">Reso sign-in</h1>
+    {result ? <>
+      <p role="alert" className="my-4">Couldn’t complete sign-in. Start again in this browser.</p>
+      <a className="underline" href={result.destination}>Return to {result.destination === "/" ? "Reso" : "Company Workspace"}</a>
+    </> : <p className="my-4" role="status">Completing sign-in…</p>}
+  </main>;
 }

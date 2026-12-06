@@ -15,7 +15,9 @@ export function getSupabaseClient(): SupabaseClient | null {
   if (typeof window === "undefined") return null;
   if (!isAuthConfigured()) return null;
   if (!browserClient) {
-    browserClient = createClient(SUPABASE_URL!, SUPABASE_ANON_KEY!);
+    browserClient = createClient(SUPABASE_URL!, SUPABASE_ANON_KEY!, {
+      auth: { flowType: "pkce", detectSessionInUrl: false },
+    });
   }
   return browserClient;
 }
