@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Boxes, Building2, Ellipsis, FlaskConical, MessageCircle, Settings2, Sparkles, SquarePen } from "lucide-react";
+import { Boxes, Building2, Ellipsis, FlaskConical, MessageCircle, MonitorCheck, Settings2, Sparkles, SquarePen } from "lucide-react";
 
 type Mode = "chat" | "agent";
 
@@ -51,6 +51,7 @@ export function Header({ onClear, onOpenSettings, canClear, busy, mode, onModeCh
             <div className="workspace-popover">
               <Link href="/company"><Building2 size={16} aria-hidden="true" /><span>Company workspace</span></Link>
               <Link href="/studio"><Boxes size={16} aria-hidden="true" /><span>Assistant Studio</span></Link>
+              <Link href="/device"><MonitorCheck size={16} aria-hidden="true" /><span>Device Desk</span></Link>
             </div>
           </details>
           <button type="button" onClick={onOpenSettings} title={labels.settings} aria-label={labels.settings}>

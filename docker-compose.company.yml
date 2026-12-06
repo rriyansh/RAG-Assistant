@@ -4,6 +4,7 @@ services:
     build: .
     environment:
       RESO_DEPLOYMENT_MODE: company
+      RESO_HEALTH_PATH: /health/ready
       RESO_SUPABASE_URL: ${RESO_SUPABASE_URL:?Set the company identity HTTPS origin}
       RESO_SUPABASE_ANON_KEY: ${RESO_SUPABASE_ANON_KEY:?Set the public company identity key}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?Set exact allowed web origins}

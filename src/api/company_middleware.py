@@ -9,6 +9,7 @@ from starlette.responses import JSONResponse
 
 from src.api.companies import MAX_BODY, require_account
 from src.api.company_auth import company_mode
+from src.api.operations import passive_status
 
 
 class CompanySurface:
@@ -35,10 +36,11 @@ class CompanySurface:
             result = JSONResponse({"code": f"http_{status}", "message": detail}, status_code=status, headers=extra_headers)
             await result(scope, receive, private_send)
 
-        if strict and not company and path not in {"/health", "/health/ready"}:
+        if strict and not company and path not in {"/health", "/health/ready", "/health/status"}:
             return await reject(404, "This endpoint is not available in company mode")
         if strict and path in {"/health", "/health/ready"} and scope["method"] in {"GET", "HEAD"}:
-            result = JSONResponse({"status": "ok", "mode": "company"})
+            result = (await passive_status() if path == "/health/ready"
+                      else JSONResponse({"status": "ok", "mode": "company"}))
             return await result(scope, receive, private_send)
         if company and scope["method"] not in {"OPTIONS", "HEAD"}:
             headers = Headers(scope=scope)

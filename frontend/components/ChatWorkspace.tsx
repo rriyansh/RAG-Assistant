@@ -5,7 +5,7 @@ import { localeDirection, ui } from "../lib/locales";
 import { Header } from "../components/Header";
 import { ChatMessage } from "../components/ChatMessage";
 import ChatComposer from "../components/ChatComposer";
-import { SettingsModal } from "../components/SettingsModal";
+import { SettingsModal, type SettingsTab } from "../components/SettingsModal";
 import { OnboardingModal } from "../components/OnboardingModal";
 import { useChat } from "../hooks/useChat";
 import { DEFAULT_RAG_ASSISTANT_LOGO } from "../lib/utils";
@@ -14,7 +14,7 @@ import { useProfile } from "../hooks/useProfile";
 import { ArrowDown, Link2, Plug, X } from "lucide-react";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 
-export default function ChatWorkspace({initialSettings = false}: {initialSettings?: boolean}) {
+export default function ChatWorkspace({initialSettings = false, initialSettingsSection}: {initialSettings?: boolean; initialSettingsSection?: SettingsTab}) {
   const shell = React.useRef<HTMLDivElement>(null);
   const returnFocus = React.useRef<HTMLElement | null>(null);
   const scrollArea = React.useRef<HTMLElement>(null);
@@ -247,7 +247,7 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
         </div>
       </div>
 
-      {showOnboarding && <OnboardingModal
+      {showOnboarding && !settingsOpen && <OnboardingModal
         isOpen={showOnboarding}
         profile={profile}
         onUpdateProfile={updateProfile}
@@ -255,6 +255,7 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
       />}
 
       <SettingsModal
+          initialSection={initialSettingsSection}
           conversationMode={mode}
           startInConnectors={startInConnectors}
           connectorNotice={connectorNotice}

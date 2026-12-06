@@ -19,6 +19,8 @@ import {
   Shield,
   Sliders,
   Trash2,
+  MonitorCheck,
+  Activity,
   X,
 } from "lucide-react";
 import {
@@ -34,6 +36,8 @@ import {
 } from "../lib/api";
 import { apiFetch } from "../lib/api-client";
 import { BackendConnectionSettings } from "./BackendConnectionSettings";
+import { OperationsSettings } from "./OperationsSettings";
+import "./operations-settings.css";
 import type {
   ConnectorInfo,
   FontId,
@@ -51,6 +55,7 @@ import { useAuth } from "../hooks/useAuth";
 
 export interface SettingsModalProps {
   conversationMode: "chat" | "agent";
+  initialSection?: SettingsTab;
   isOpen?: boolean;
   open?: boolean;
   onClose: () => void;
@@ -61,7 +66,8 @@ export interface SettingsModalProps {
   profileState: ReturnType<typeof useProfile>;
 }
 
-type TabKey = "appearance" | "haptics" | "notifications" | "widget" | "action" | "language" | "customize" | "tools" | "behavior" | "privacy" | "memory" | "premium" | "profile" | "connectors" | "keys" | "model" | "security" | "data" | "storage" | "advanced" | "skills" | "usage" | "shared" | "backend";
+export type SettingsTab = "appearance" | "haptics" | "notifications" | "widget" | "action" | "language" | "customize" | "tools" | "behavior" | "privacy" | "memory" | "premium" | "profile" | "connectors" | "keys" | "model" | "security" | "data" | "storage" | "advanced" | "skills" | "usage" | "shared" | "backend" | "diagnostics" | "device";
+type TabKey = SettingsTab;
 
 const PROVIDERS = [
   { id: "nvidia", label: "NVIDIA NIM" },
@@ -169,12 +175,14 @@ function ProviderBrandLogo({ provider }: { provider: string }) {
   return <img src={`/providers/${icon}.svg`} alt="" className="h-7 w-7 shrink-0 rounded-md bg-white p-1 object-contain" />;
 }
 
-export function SettingsModal({ startInConnectors, connectorNotice, conversationMode, isOpen, open, onClose, profileState, onUseConnector, onOpenOnboarding }: SettingsModalProps) {
+export function SettingsModal({ startInConnectors, connectorNotice, conversationMode, initialSection, isOpen, open, onClose, profileState, onUseConnector, onOpenOnboarding }: SettingsModalProps) {
   const modalVisible = Boolean(isOpen ?? open);
   const [localeCode, setLocaleCode] = useState("");
   const [localeError, setLocaleError] = useState("");
   const [settingsQuery, setSettingsQuery] = useState("");
-  const [activeTab, showTab] = useState<TabKey | null>(null);
+  const [activeTab, showTab] = useState<TabKey | null>(initialSection ?? null);
+  const headingRef = React.useRef<HTMLHeadingElement>(null);
+  const focusHeading = React.useRef(false);
   const [mcpServers, setMcpServers] = useState<Array<{id:string; status:string; tool_count:number; url_or_command:string}>>([]);
   const [mcpId, setMcpId] = useState("");
   const [mcpUrl, setMcpUrl] = useState("");
@@ -201,7 +209,10 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
   const contentRef = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     if (!modalVisible) scrollPositions.current.clear();
-    else if (contentRef.current) contentRef.current.scrollTop = scrollPositions.current.get(activeTab ?? "menu") ?? 0;
+    else {
+      if (contentRef.current) contentRef.current.scrollTop = scrollPositions.current.get(activeTab ?? "menu") ?? 0;
+      if (focusHeading.current) { headingRef.current?.focus({ preventScroll: true }); focusHeading.current = false; }
+    }
   }, [activeTab, modalVisible]);
   const labels = ui(profile.locale);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -242,15 +253,23 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
   }, [activeTab,config.provider,keyMode]);
 
   function setActiveTab(tab: TabKey | null) {
-    if (tab === activeTab || keyBusy) return;
+    if (tab === activeTabRef.current || keyBusyRef.current) return;
     const entry = { ...(history.state ?? {}), resoSettings: true, resoSettingsTab: tab };
-    history.replaceState(entry, "", tab ? "/settings/"+tab : "/settings");
+    history.replaceState(entry, "", tab ? "/settings/"+tab+"/" : "/settings/");
+    focusHeading.current = true;
     showTab(tab);
   }
   function closeSheet() {
-    if (history.state?.resoSettings) history.back();
-    else onClose();
+    if (history.state?.resoSettingsFromWorkspace) history.back();
+    else {
+      if (/^\/settings(?:\/|$)/.test(location.pathname)) {
+        history.replaceState({ ...(history.state ?? {}), resoSettings: false, resoSettingsTab: null }, "", "/");
+      }
+      closeRef.current();
+    }
   }
+  const keyBusyRef = React.useRef(keyBusy);
+  keyBusyRef.current = keyBusy;
   const closeRef = React.useRef(onClose);
   closeRef.current = onClose;
   const activeTabRef = React.useRef(activeTab);
@@ -261,14 +280,16 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
       return;
     }
     const slug = location.pathname.split("/")[2];
-    const sections: TabKey[] = ["appearance","haptics","notifications","widget","action","language","customize","tools","behavior","privacy","memory","premium","profile","connectors","keys","model","security","data","storage","advanced","skills","usage","shared","backend"];
-    const target = sections.includes(slug as TabKey) ? slug as TabKey : startInConnectors ? "connectors" : null;
+    const sections: TabKey[] = ["appearance","haptics","notifications","widget","action","language","customize","tools","behavior","privacy","memory","premium","profile","connectors","keys","model","security","data","storage","advanced","skills","usage","shared","backend","diagnostics","device"];
+    const onSettingsPath = /^\/settings(?:\/|$)/.test(location.pathname);
+    const target = sections.includes(slug as TabKey) ? slug as TabKey
+      : onSettingsPath ? null : startInConnectors ? "connectors" : null;
+    const address = target ? "/settings/"+target+"/" : "/settings/";
     if (!history.state?.resoSettings) {
-      if (/^\/settings(?:\/|$)/.test(location.pathname)) {
-        history.replaceState({ ...(history.state ?? {}), resoSettings: true, resoSettingsTab: target }, "", target ? "/settings/"+target : "/settings");
+      if (onSettingsPath) {
+        history.replaceState({ ...(history.state ?? {}), resoSettings: true, resoSettingsTab: target, resoSettingsFromWorkspace: false }, "", address);
       } else {
-        history.pushState({ ...(history.state ?? {}), resoSettingsBase: true }, "", "/");
-        history.pushState({ ...(history.state ?? {}), resoSettings: true, resoSettingsTab: target }, "", target ? "/settings/"+target : "/settings");
+        history.pushState({ ...(history.state ?? {}), resoSettings: true, resoSettingsTab: target, resoSettingsFromWorkspace: true }, "", address);
       }
     }
     showTab(target);
@@ -277,14 +298,18 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
       else closeRef.current();
     };
     window.addEventListener("popstate", pop);
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); closeSheet(); }
+    };
+    document.addEventListener("keydown", closeOnEscape);
     let backListener: { remove: () => Promise<void> } | undefined;
     void import("@capacitor/app").then(({ App }) => App.addListener("backButton", () => {
       if (activeTabRef.current !== null) setActiveTab(null);
-      else if (history.state?.resoSettings) history.back();
-      else closeRef.current();
+      else closeSheet();
     })).then(listener => { backListener = listener; }).catch(() => {});
     return () => {
       window.removeEventListener("popstate", pop);
+      document.removeEventListener("keydown", closeOnEscape);
       void backListener?.remove();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -318,10 +343,10 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
 
   useEffect(() => {
     if (!modalVisible) return;
-    loadAllData();
-  // loadAllData intentionally reloads only when the visible scope changes.
+    if (activeTab === "keys" || activeTab === "model") void loadAllData();
+    if (activeTab === "connectors") void reloadConnectors();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modalVisible, keyMode]);
+  }, [modalVisible, activeTab, keyMode]);
 
   async function reloadConnectors() {
     const version = ++catalogVersion.current;
@@ -341,7 +366,6 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
 
   async function loadAllData() {
     const version = ++loadVersion.current;
-    const refreshCatalog = reloadConnectors();
     setKeyLoadFailed(false);
     const [keyResult, configResult] = await Promise.allSettled([fetchKeys(keyMode), fetchConfig(keyMode)]);
     if (version === loadVersion.current) {
@@ -364,7 +388,6 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
         }
       }
     }
-    await refreshCatalog;
   }
 
   function openConnector(service: ConnectorInfo) {
@@ -560,13 +583,23 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
         data-connector-sheet={activeTab === "connectors" ? "" : undefined}
         data-key-sheet={activeTab === "keys" ? "" : undefined}
         role="dialog"
+        onKeyDown={event => {
+          if (event.key !== "Tab") return;
+          const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]'
+          )).filter(node => node.getClientRects().length > 0);
+          if (!items.length) return;
+          const first = items[0]!, last = items[items.length - 1]!;
+          if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) { event.preventDefault(); last.focus(); }
+          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        }}
         aria-modal="true" aria-labelledby="workspace-settings-title"
         className="settings-dialog flex h-[min(94dvh,820px)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-[#e6e4f0]/15 bg-[#141417] text-[#f4f3f8] shadow-2xl"
       >
         <div className="settings-heading flex items-center justify-between border-b border-[#e6e4f0]/10 px-5 py-4 sm:px-6">
           {activeTab && <button type="button" className="sheet-back glass-button" aria-label="Back to settings" onClick={() => setActiveTab(null)}><ArrowLeft size={20} /></button>}
-          <h2 id="workspace-settings-title" className="text-base font-semibold tracking-tight">
-            {activeTab === "keys" ? "API Keys" : activeTab === "connectors" ? "Connectors" : activeTab ? (String(activeTab)[0]!.toUpperCase() + String(activeTab).slice(1)) : labels.settings}
+          <h2 id="workspace-settings-title" ref={headingRef} tabIndex={-1} className="text-base font-semibold tracking-tight">
+            {activeTab === "keys" ? "API Keys" : activeTab === "connectors" ? "Connectors" : activeTab === "device" ? "Device access" : activeTab ? (String(activeTab)[0]!.toUpperCase() + String(activeTab).slice(1)) : labels.settings}
           </h2>
           <button
             type="button" aria-label="Close settings"
@@ -579,6 +612,12 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
 
         <div key={activeTab ?? "menu"} ref={contentRef} onScroll={event => scrollPositions.current.set(activeTab ?? "menu", event.currentTarget.scrollTop)} className="settings-content min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
           {activeTab === null ? <nav aria-label="Workspace settings" className="space-y-5">
+            {!settingsQuery.trim() && <section aria-label="Quick settings" className="settings-quick-links">
+              <button type="button" onClick={() => setActiveTab("diagnostics")}><Activity size={19} aria-hidden /> Diagnostics</button>
+              <button type="button" onClick={() => setActiveTab("keys")}><Key size={19} aria-hidden /> API Keys</button>
+              <button type="button" onClick={() => setActiveTab("connectors")}><Plug size={19} aria-hidden /> Connectors</button>
+              <button type="button" onClick={() => setActiveTab("device")}><MonitorCheck size={19} aria-hidden /> Device access</button>
+            </section>}
             {!settingsQuery && <div className="settings-group"><button type="button" onClick={() => setActiveTab("profile")}>
               <img src={currentAvatar} alt="" width={44} height={44} className="my-3 rounded-full" />
               <span><strong>{profile.name || "Your profile"}</strong><small className="block opacity-75">{profile.username ? `@${profile.username}` : "Edit profile"}</small></span><ChevronRight aria-hidden size={17} className="ml-auto" />
@@ -589,7 +628,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
               ["AI Assistant", [["customize", "Customize Assistant", Sliders], ["connectors", "Connectors", Plug], ["tools", "MCP Servers", Link2], ["behavior", "Behavior & Autonomy", Brain], ["privacy", "Privacy & Safety", Shield], ["memory", "Data & Memory", Database], ["keys", "API Keys", Key], ["model", "Model", Sliders]]],
               ["Data & History", [["shared", "Shared Conversations", Link2], ["data", "Data Controls", Database], ["storage", "Storage", Folder], ["usage", "Usage and Limits", Gauge]]],
               ["Advanced", [["advanced", "Advanced", SlidersHorizontal], ["skills", "Skills", Sparkles]]],
-              ["Connection", [["backend", "Backend Connection", Link2]]],
+              ["Connection", [["backend", "Backend Connection", Link2], ["diagnostics", "Backend diagnostics", Activity], ["device", "Device access", MonitorCheck]]],
             ] as const).map(([group, rows]) => {
               const matches = rows.filter(([, title]) => settingLabel(profile.locale,title).toLowerCase().includes(settingsQuery.trim().toLowerCase()));
               return matches.length > 0 && <section key={group}><h3 className="mb-2 pl-3 text-sm font-semibold opacity-75">{settingLabel(profile.locale,group)}</h3><div className="settings-group">
@@ -603,8 +642,15 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
             </div></section>
             <div className="sticky bottom-0 py-2"><Search size={18} aria-hidden="true" className="pointer-events-none absolute left-4 top-6" /><input type="search" aria-label={labels.searchSettings} placeholder={labels.searchSettings} value={settingsQuery} onChange={e => setSettingsQuery(e.target.value)} className="settings-home-search w-full rounded-full border border-current/20 pl-11 pr-5 py-3 shadow" /></div>
           </nav> : null}
+          {activeTab === "diagnostics" && <OperationsSettings onOpenBackend={() => setActiveTab("backend")} onOpenKeys={scope => { setKeyMode(scope); setActiveTab("keys"); }} />}
+          {activeTab === "device" && <div className="ops-layout"><section className="ops-panel" aria-labelledby="device-access">
+            <div className="ops-panel-title"><MonitorCheck size={20} aria-hidden /><h3 id="device-access">Permission-scoped access</h3></div>
+            <p>Reso does not access your device by default. In Device Desk, choose the files you want to list and approve each file preview.</p>
+            <p>It does not run commands, control other apps, upload file contents, or save the selection. Use Disconnect in Device Desk to clear the current session.</p>
+            <div className="ops-actions"><Link href="/device" className="ops-button ops-primary">Open Device Desk</Link><button type="button" className="ops-button" onClick={() => setActiveTab("privacy")}>Privacy &amp; Safety</button></div>
+          </section></div>}
           <div className="preferences-panel">
-          {activeTab === "backend" && <BackendConnectionSettings />}
+          {activeTab === "backend" && <><BackendConnectionSettings /><button type="button" onClick={() => setActiveTab("diagnostics")}>Open diagnostics</button></>}
           {activeTab === "premium" && <><h3>Premium</h3><p>Early access to new features</p><p>Checkout is unavailable in the standalone mobile build.</p></>}
           {activeTab === "appearance" && <><h3>Appearance</h3><label>Theme<select value={profile.theme ?? "system"} onChange={e => updateProfile({theme: e.target.value as typeof profile.theme})}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label>Interface font<select value={profile.font} onChange={e => updateProfile({font: e.target.value as typeof profile.font})}>{FONT_OPTIONS.map(font => <option key={font.id} value={font.id}>{font.label}</option>)}</select></label></>}
           {activeTab === "haptics" && <><h3>Haptics</h3><label><input type="checkbox" checked={!!profile.haptics} onChange={e => { updateProfile({haptics:e.target.checked}); if (e.target.checked) navigator.vibrate?.(20); }} /> Vibrate when sending on supported devices</label></>}
@@ -621,7 +667,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
           {activeTab === "customize" && <><h3>Customize Assistant</h3><button onClick={() => setActiveTab("profile")}>Assistant Name &amp; Avatar</button><label>Persona &amp; Tone<select value={profile.tone ?? "formal"} onChange={e => updateProfile({tone:e.target.value as typeof profile.tone})}><option value="formal">Formal</option><option value="casual">Casual</option><option value="technical">Technical</option></select></label><label>System Instructions<textarea rows={5} maxLength={2000} value={profile.instructions ?? ""} onChange={e => updateProfile({instructions:e.target.value})} /></label></>}
           {activeTab === "tools" && <><h3>Connectors &amp; Tools</h3><button onClick={() => setActiveTab("connectors")}>Manage connectors</button><h3>MCP servers</h3><p>Connect a remote Streamable HTTP or SSE MCP server. Its tools become available in Agent mode and require approval before execution.</p><button type="button" onClick={async()=>{try{const response=await apiFetch("/api/mcp/servers");const data=await response.json();if(!response.ok)throw new Error(data.message||data.detail||"Could not load MCP servers");setMcpServers(data.servers||[]);setMcpStatus("");}catch(error){setMcpStatus(error instanceof Error?error.message:"Could not load MCP servers");}}}>Refresh servers</button><form onSubmit={async event=>{event.preventDefault();setMcpStatus("Connecting…");try{const response=await apiFetch("/api/mcp/servers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:mcpId,transport:"http",url:mcpUrl,prefix:`mcp_${mcpId.replace(/[^a-zA-Z0-9_]/g,"_")}_`})});const data=await response.json();if(!response.ok)throw new Error(data.message||data.detail||"MCP connection failed");setMcpServers(current=>[...current.filter(server=>server.id!==data.id),data]);setMcpId("");setMcpUrl("");setMcpStatus(`Connected ${data.tool_count} tools.`);}catch(error){setMcpStatus(error instanceof Error?error.message:"MCP connection failed");}}} className="grid gap-3"><label>Server ID<input required pattern="[A-Za-z0-9_-]+" value={mcpId} onChange={event=>setMcpId(event.target.value)} placeholder="my-server" /></label><label>HTTPS MCP URL<input required type="url" value={mcpUrl} onChange={event=>setMcpUrl(event.target.value)} placeholder="https://server.example/mcp" /></label><button type="submit">Connect MCP server</button></form>{mcpStatus&&<p role="status">{mcpStatus}</p>}<div className="settings-group">{mcpServers.map(server=><div key={server.id} className="flex items-center gap-3 px-4 py-3"><span><strong>{server.id}</strong><small className="block opacity-70">{server.status} · {server.tool_count} tools</small></span><button className="ml-auto" type="button" onClick={async()=>{const response=await apiFetch(`/api/mcp/servers/${encodeURIComponent(server.id)}`,{method:"DELETE"});if(response.ok)setMcpServers(current=>current.filter(item=>item.id!==server.id));}}>Disconnect</button></div>)}</div></>}
           {activeTab === "behavior" && <><h3>Behavior &amp; Autonomy</h3><p>Agent can use available read tools. External write tools require human approval.</p><p>Full automation and daily action caps are unavailable.</p></>}
-          {activeTab === "privacy" && <><h3>Privacy &amp; Safety</h3><p>Model provider filters apply. Reso does not offer filter overrides, automatic PII masking, or a configurable prompt-injection filter.</p><button onClick={() => setActiveTab("security")}>Read Security, Privacy &amp; Terms</button></>}
+          {activeTab === "privacy" && <><h3>Privacy &amp; Safety</h3><p>Model provider filters apply. Reso does not offer filter overrides, automatic PII masking, or a configurable prompt-injection filter.</p><button onClick={() => setActiveTab("security")}>Read Security, Privacy &amp; Terms</button><button type="button" onClick={() => setActiveTab("device")}>Device access controls</button></>}
           {activeTab === "memory" && <><h3>Data &amp; Memory</h3><label><input type="checkbox" checked={!!profile.rememberChats} onChange={e => updateProfile({rememberChats:e.target.checked})} /> Restore Chat and Agent conversations on this browser</label><label>Chat History Retention<select value={profile.retention ?? "30"} onChange={e => updateProfile({retention:e.target.value as typeof profile.retention})}><option value="30">30 days</option><option value="90">90 days</option><option value="forever">Forever</option></select></label><p>Stored on this browser when enabled. Recent turns are used as context when you continue a conversation.</p></>}
           {activeTab === "shared" && <><h3>Shared Conversations</h3><p>Create a shareable read-only link from a conversation when sharing is enabled. Shared links never expose provider API keys.</p><button type="button" className="glass-button" onClick={() => setProfileError("Open a conversation and use its share action to create a link.")}>Learn about sharing</button></>}
           {activeTab === "data" && <><h3>Data Controls</h3><label><input type="checkbox" checked={!!profile.includeAudio} onChange={e => updateProfile({includeAudio:e.target.checked})} /> Include audio recordings</label><p>Audio is not uploaded unless a voice feature explicitly requests it.</p><label><input type="checkbox" checked={profile.workNetworkAccess !== false} onChange={e => updateProfile({workNetworkAccess:e.target.checked})} /> Work network access</label><button type="button" className="glass-button destructive" onClick={() => { if (window.confirm("Delete locally stored conversations and preferences?")) { localStorage.clear(); window.location.reload(); } }}>Delete local data</button></>}

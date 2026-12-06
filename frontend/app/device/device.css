@@ -1,0 +1,77 @@
+.desk-shell {
+  --desk-bg: #101017;
+  --desk-card: #1b1b26;
+  --desk-line: #ffffff25;
+  --desk-text: #f8f6ff;
+  --desk-muted: #c2bdd2;
+  --desk-accent: #dfd0ff;
+  overflow: auto;
+  overscroll-behavior: contain;
+  height: 100dvh;
+  box-sizing: border-box;
+  background: radial-gradient(ellipse at 72% -12%, #5e448b66, transparent 43%), var(--desk-bg);
+  color: var(--desk-text);
+  color-scheme: dark;
+}
+.desk-shell * { min-width: 0 }
+.desk-shell :is(button,a,pre):focus-visible { outline: 2px solid var(--desk-accent); outline-offset: 3px }
+.desk-shell svg { flex: none }
+.desk-container { max-width: 1160px; margin-inline: auto }
+.desk-mast {
+  position: sticky; top: 0; z-index: 2; background: #16151fe8; backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--desk-line);
+  padding: max(.6rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) .6rem max(1rem, env(safe-area-inset-left));
+}
+.desk-mast-inner { display: flex; align-items: center; gap: .8rem }
+.desk-back, .desk-brand, .desk-badge { display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; font-size: .85rem }
+.desk-back, .desk-copy, .desk-empty, .desk-status { color: var(--desk-muted) }
+.desk-back:hover { color: var(--desk-text) }
+.desk-brand { font-weight: 700 }
+.desk-brand svg, .desk-card h2 svg, .desk-badge svg { color: var(--desk-accent) }
+.desk-badge {
+  min-height: 0; margin-inline-start: auto; border: 1px solid var(--desk-line);
+  border-radius: 999px; padding: .35rem .6rem; font-size: .75rem; white-space: nowrap
+}
+.desk-main {
+  padding: clamp(1.5rem, 5vw, 3.5rem) max(1rem, env(safe-area-inset-right))
+    max(2rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+.desk-intro { margin-bottom: 1.5rem }
+.desk-kicker { font-size: .75rem; letter-spacing: .14em; color: var(--desk-accent); font-weight: 700 }
+.desk-intro h1 { font-size: clamp(2.15rem, 6vw, 4rem); letter-spacing: -.055em; line-height: 1.04; margin: .35rem 0 .7rem }
+.desk-intro > p:not(.desk-kicker) { max-width: 58ch; color: var(--desk-muted); line-height: 1.5 }
+.desk-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-block: 1.2rem .65rem }
+.desk-shell :is(.desk-primary,.desk-secondary) {
+  display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; padding: .52rem .78rem;
+  border-radius: .65rem; font-size: .85rem; font-weight: 650; border: 1px solid transparent;
+}
+.desk-primary { background: var(--desk-accent); color: #281840 }
+.desk-secondary { background: #ffffff0b; color: var(--desk-text); border-color: var(--desk-line) !important }
+.desk-secondary:hover:not(:disabled) { background: #ffffff19 }
+.desk-primary:hover:not(:disabled) { background: #efe5ff }
+.desk-shell button:disabled { cursor: not-allowed; opacity: .46 }
+.desk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: .9rem }
+.desk-card { background: var(--desk-card); padding: clamp(1rem, 2.5vw, 1.35rem); border: 1px solid var(--desk-line); border-radius: .95rem }
+.desk-card h2 { display: flex; align-items: center; gap: .45rem; font-size: 1.1rem; font-weight: 700 }
+.desk-copy, .desk-empty, .desk-error, .desk-status { font-size: .85rem; line-height: 1.55; margin-block: .65rem }
+.desk-error { color: #ffb7c4 !important }
+.desk-file { margin-block: .75rem; overflow-wrap: anywhere; font-weight: 600 }
+.desk-list { display: grid; gap: .4rem; max-height: 28rem; overflow: auto; margin-block-start: .75rem; padding: .2rem }
+.desk-list button {
+  display: flex; align-items: center; text-align: start; gap: .55rem; min-height: 44px; width: 100%;
+  background: #ffffff08; border: 1px solid var(--desk-line); border-radius: .55rem; padding: .5rem .65rem;
+  font-size: .84rem;
+}
+.desk-list button:hover, .desk-list button[aria-pressed="true"] { background: #a58ae72b; border-color: #bba7ef }
+.desk-list span { flex: 1; overflow-wrap: anywhere }
+.desk-list small { flex: none; color: var(--desk-muted); white-space: nowrap }
+.desk-preview {
+  background: var(--desk-bg); border: 1px solid var(--desk-line); border-radius: .65rem; white-space: pre-wrap;
+  overflow-wrap: anywhere; overflow: auto; max-height: 24rem; padding: .75rem; margin-block-start: .8rem;
+  font-size: .85rem; line-height: 1.45; tab-size: 2;
+}
+.desk-history { margin-top: .9rem }
+.desk-history ol { padding-inline-start: 1.3rem; list-style-type: decimal; display: grid; gap: .3rem; font-size: .85rem }
+@media (max-width: 700px) { .desk-grid { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 359px) { .desk-mast-inner { gap: .45rem } .desk-badge { padding-inline: .45rem } }
+@media (prefers-reduced-motion: reduce) { .desk-shell * { scroll-behavior: auto !important } }

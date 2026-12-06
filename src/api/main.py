@@ -25,6 +25,7 @@ from src.api.assistant_studio import router as assistant_studio_router
 from src.api.companies import company_router
 from src.api.company_auth import company_mode, validate_deployment
 from src.api.company_middleware import CompanySurface
+from src.api.operations import operations_router
 from src.api.routes import router
 from src.api.workshop_research import router as workshop_research_router
 from src.utils.config import validate_startup_config
@@ -81,7 +82,7 @@ async def bind_workspace(request: Request, call_next):
     supplied_id = request.headers.get("X-Request-ID", "")
     request_id = supplied_id if re.fullmatch(r"[A-Za-z0-9._-]{1,96}", supplied_id) else str(uuid.uuid4())
     request.state.request_id = request_id
-    if company_mode() or request.url.path == "/v1/companies" or request.url.path.startswith("/v1/companies/"):
+    if company_mode() or request.url.path in {"/health/status", "/v1/companies"} or request.url.path.startswith("/v1/companies/"):
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         return response
@@ -145,6 +146,7 @@ app.add_middleware(
     allow_headers=["Accept", "Authorization", "Content-Type"] if company_mode() else ["*"],
 )
 
+app.include_router(operations_router)
 app.include_router(router)
 app.include_router(company_router)
 app.include_router(assistant_studio_router)

@@ -62,6 +62,12 @@ Open **Workshop** for an editable design prototype. Make a sketch, adjust the
 fonts, colours, and layout, and export the source and project files. Drafts stay
 in this tab unless you export them. [Workshop and privacy guide](docs/private-workshop.md).
 
+## Device Desk and diagnostics
+
+Device Desk can preview files you select without uploading them or giving
+Reso remote access. Settings has a passive backend health check. See the
+[Device Desk and operations guide](docs/device-desk.md) for the limits and deployment checks.
+
 ## Company RAG workspace
 
 Deploy a dedicated company API and open **Company workspace** to sign in, create
