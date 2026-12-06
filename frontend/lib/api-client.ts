@@ -45,9 +45,15 @@ function acceptBackendQuery(): string | null {
   url.searchParams.delete("backend");
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   const valid = validBackendUrl(candidate);
-  if (valid) {
-    try { localStorage.setItem(BACKEND_OVERRIDE_KEY, valid); } catch { /* storage may be disabled */ }
+  if (!valid) return null;
+  try {
+    if (valid === validBackendUrl(localStorage.getItem(BACKEND_OVERRIDE_KEY) || "")) return valid;
+  } catch { /* storage may be disabled */ }
+  // Opening a link must not silently reroute future chats or provider keys.
+  if (!window.confirm(`Connect Reso to ${valid}? Only continue if you own or trust this backend. Chat messages and API keys configured here may be sent to it.`)) {
+    return null;
   }
+  try { localStorage.setItem(BACKEND_OVERRIDE_KEY, valid); } catch { /* storage may be disabled */ }
   return valid;
 }
 
@@ -143,29 +149,18 @@ export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {})
   headers.set("X-Reso-Mode", headers.get("X-Reso-Mode") || "agent");
   const origin = await getBackendUrl();
   const target = `${origin.replace(/\/$/, "")}${backendPath(relative, method)}`;
-  let controller: AbortController | null = null;
-  let timeoutId: ReturnType<typeof setTimeout> | null = null;
-  let signal = init.signal;
-  if (!signal) {
-    controller = new AbortController();
-    timeoutId = setTimeout(() => controller!.abort(), 30_000);
-    signal = controller.signal;
-  }
-  try {
-    return await fetch(target, {
-      ...init,
-      method,
-      headers,
-      signal,
-      body: init.body ?? (input instanceof Request ? input.body : undefined),
-      cache: init.cache || "no-store",
-      mode: "cors",
-      credentials: "omit",
-    });
-  } finally {
-    if (timeoutId) clearTimeout(timeoutId);
-    if (controller) controller.abort();
-  }
+  // A fetch promise resolves as soon as headers arrive. Aborting a controller
+  // in this function's finally block would cancel the unread JSON response.
+  return fetch(target, {
+    ...init,
+    method,
+    headers,
+    signal: init.signal ?? AbortSignal.timeout(30_000),
+    body: init.body ?? (input instanceof Request ? input.body : undefined),
+    cache: init.cache || "no-store",
+    mode: "cors",
+    credentials: "omit",
+  });
 }
 
 export type BackendState = "checking" | "online" | "offline";

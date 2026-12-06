@@ -11,11 +11,15 @@ import { useChat } from "../hooks/useChat";
 import { DEFAULT_RAG_ASSISTANT_LOGO } from "../lib/utils";
 import { FONT_OPTIONS } from "../lib/fonts";
 import { useProfile } from "../hooks/useProfile";
-import { ChevronUp } from "lucide-react";
+import { ArrowDown, Link2, Plug, X } from "lucide-react";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 
 export default function ChatWorkspace({initialSettings = false}: {initialSettings?: boolean}) {
-  const messagesEndRef = React.useRef<HTMLDivElement>(null);
+  const shell = React.useRef<HTMLDivElement>(null);
+  const returnFocus = React.useRef<HTMLElement | null>(null);
+  const scrollArea = React.useRef<HTMLElement>(null);
+  const stickToEnd = React.useRef(true);
+  const [awayFromEnd, setAwayFromEnd] = useState(false);
   const [mode, setMode] = useState<"chat" | "agent">("chat");
   const [startInConnectors, openConnectors] = useState(false);
   const [attachment, attach] = useState<{id:string; name:string}>();
@@ -61,7 +65,7 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
     sendMessage,
     approveToolConsent,
     denyToolConsent,
-    clearMessages, regenerate, error,
+    clearMessages, regenerate, cancelResponse, error,
   } = mode === "chat" ? chat : agent;
 
   const [settingsOpen, setSettingsOpen] = useState(initialSettings);
@@ -102,10 +106,33 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
     const query = text.trim();
     if (!query) return;
     if (profile.haptics) navigator.vibrate?.(20);
-    sendMessage(query, [], undefined, mode === "agent" ? attachment?.id : undefined, true);
+    stickToEnd.current = true;
+    setAwayFromEnd(false);
+    void sendMessage(query, [], undefined, mode === "agent" ? attachment?.id : undefined, true);
   };
 
   const showOnboarding = hydrated && !isOnboarded;
+  React.useEffect(() => {
+    const surface = shell.current;
+    if (!surface) return;
+    if (!showOnboarding && !settingsOpen) {
+      surface.inert = false;
+      if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
+      returnFocus.current = null;
+      return;
+    }
+    if (!surface.inert && document.activeElement instanceof HTMLElement && surface.contains(document.activeElement)) {
+      returnFocus.current = document.activeElement;
+    }
+    surface.inert = true;
+    const frame = window.requestAnimationFrame(() => {
+      const dialog = document.querySelector<HTMLElement>(settingsOpen ? ".settings-dialog" : ".reso-intro");
+      if (!dialog || dialog.contains(document.activeElement)) return;
+      dialog.setAttribute("tabindex", "-1");
+      dialog.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [showOnboarding, settingsOpen]);
   const activeFontFamily =
     FONT_OPTIONS.find(option => option.id === profile.font)?.family ?? "'DM Sans', sans-serif";
   React.useEffect(() => {
@@ -119,38 +146,62 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
     }
   }
   React.useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: isLoading ? "smooth" : "auto", block: "end" });
+    stickToEnd.current = true;
+    setAwayFromEnd(false);
+  }, [mode]);
+  React.useEffect(() => {
+    if (stickToEnd.current && scrollArea.current) {
+      scrollArea.current.scrollTop = scrollArea.current.scrollHeight;
+    }
   }, [messages, isLoading]);
 
-  return (
-    <div
-      style={{ fontFamily: activeFontFamily, fontSize: 18, fontWeight: 400, fontOpticalSizing: "auto" }}
-      className="reso-workspace relative flex min-h-0 flex-col bg-[#0c0c0e] text-[#f4f3f8] antialiased"
-    >
-      <div
-        className={`flex min-h-0 flex-1 flex-col transition-all duration-300 ${
-          showOnboarding
-            ? "pointer-events-none select-none blur-[6px] brightness-75"
-            : ""
-        }`}
-      >
-        <Header
-            canClear={messages.length > 0}
-            onOpenSettings={() => { openConnectors(profile.actionButton === "connectors"); setSettingsOpen(true); }}
-            onClear={clearMessages}
-          />
+  const openSettings = (connectors = profile.actionButton === "connectors") => {
+    openConnectors(connectors);
+    setSettingsOpen(true);
+  };
+  const goToEnd = () => {
+    if (scrollArea.current) scrollArea.current.scrollTop = scrollArea.current.scrollHeight;
+    stickToEnd.current = true;
+    setAwayFromEnd(false);
+  };
 
-        <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 sm:px-5">
-          <div className={`mx-auto w-full max-w-3xl ${messages.length ? "space-y-2" : "grid min-h-full place-items-center"}`}>
-            {messages[0]?.timestamp && <p className="text-center text-xs text-[#c6c4cf]">{messages[0].timestamp}</p>}
-            {messages.length === 0 ? (
-              <section className="chat-welcome">
-                {(profile.assistantLogo ?? DEFAULT_RAG_ASSISTANT_LOGO) && <img className="mx-auto mb-4 h-16 w-16 object-contain" src={profile.assistantLogo ?? DEFAULT_RAG_ASSISTANT_LOGO} width={64} height={64} alt={assistantName} />}
-                <h1>{labels.welcome}</h1>
-                <p>{labels.help}</p>
-              </section>
-            ) : (
-              messages.map((msg, index) => (
+  return (
+    <div style={{ fontFamily: activeFontFamily }} className="reso-workspace workspace-redesign">
+      <div ref={shell} className={`workspace-shell${showOnboarding ? " workspace-shell-obscured" : ""}`} aria-hidden={showOnboarding || settingsOpen ? true : undefined}>
+        <Header
+          canClear={messages.length > 0}
+          busy={isLoading}
+          mode={mode}
+          onModeChange={setMode}
+          labels={labels}
+          onOpenSettings={() => openSettings()}
+          onClear={() => {
+            if (window.confirm("Clear this conversation?")) clearMessages();
+          }}
+        />
+
+        <main className="workspace-current" ref={scrollArea} aria-label={`${mode === "chat" ? labels.chat : labels.agent} conversation`}
+          onScroll={(event) => {
+            const area = event.currentTarget;
+            const nearEnd = area.scrollHeight - area.scrollTop - area.clientHeight < 100;
+            stickToEnd.current = nearEnd;
+            setAwayFromEnd(!nearEnd);
+          }}>
+          {messages.length === 0 ? (
+            <section className="workspace-welcome">
+              <span className="workspace-welcome-mark" aria-hidden="true">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={profile.assistantLogo || DEFAULT_RAG_ASSISTANT_LOGO} width={68} height={68} alt="" />
+              </span>
+              <h1>{labels.welcome}</h1>
+              <p>{labels.help}</p>
+              {mode === "agent" && <small>Use your sources and connected tools.</small>}
+            </section>
+          ) : (
+            <div className="workspace-thread">
+              <h1 className="sr-only">{mode === "chat" ? labels.chat : labels.agent} conversation</h1>
+              {messages[0]?.timestamp && <p className="workspace-thread-time">{messages[0].timestamp}</p>}
+              {messages.map((msg, index) => (
                 <ChatMessage
                   key={msg.id}
                   message={msg}
@@ -162,33 +213,38 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
                   onApproveConsent={approveToolConsent}
                   onDenyConsent={denyToolConsent}
                 />
-              ))
-            )}
-            {isLoading && (
-              <div className="flex items-center gap-3 py-3" aria-label={`${assistantName} is thinking`}>
-                <img
-                  className="h-9 w-9 shrink-0 rounded-full object-cover"
-                  src={profile.assistantLogo ?? DEFAULT_RAG_ASSISTANT_LOGO}
-                  width={36}
-                  height={36}
-                  alt=""
-                />
-                <ThinkingIndicator />
-              </div>
-            )}
-            <div ref={messagesEndRef} aria-hidden="true" />
-          </div>
+              ))}
+              {isLoading && <div className="workspace-thinking"><ThinkingIndicator /></div>}
+            </div>
+          )}
         </main>
 
-        <div className="reso-composer-bar border-t border-[#e6e4f0]/10 bg-[#0c0c0e] px-3 py-2 sm:px-4">
-          <div className="mx-auto w-full max-w-3xl">
-            {error && <p role="alert" className="mb-2 rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-200">{error}</p>}
-            <div className="mb-1 flex items-center gap-3 text-xs">
-              {mode === "agent" && <button aria-label="Add connector" title="Add connector" disabled={isLoading} onClick={() => { openConnectors(true); setSettingsOpen(true); }} className="px-3 py-2 text-xl">+</button>}
-              {mode === "agent" && attachment && <button disabled={isLoading} onClick={() => attach(undefined)} aria-label={`Remove ${attachment.name}`}>{attachment.name} ×</button>}
-            </div>
-            {profile.workspaceShortcut && <button type="button" className="mb-2 rounded-full border border-white/20 px-3 py-2 text-xs" onClick={() => { openConnectors(profile.actionButton === "connectors"); setSettingsOpen(true); }}>Workspace shortcut</button>}
-            <ChatComposer modePicker={<details className="composer-mode relative"><summary aria-label="Choose workspace" title="Choose workspace" className="grid h-8 w-8 cursor-pointer list-none place-items-center rounded-full"><ChevronUp size={17} strokeWidth={2.2} /></summary><div className="composer-mode-menu absolute bottom-full end-0 z-20 grid w-52 p-1.5 text-sm">{(["chat","agent"] as const).map(item => <button type="button" key={item} disabled={isLoading} aria-pressed={mode === item} className="rounded-xl px-3 py-2.5 text-start" onClick={e => {e.currentTarget.closest("details")?.removeAttribute("open");setMode(item)}}>{item === "chat" ? labels.chat : labels.agent}</button>)}<a className="rounded-xl px-3 py-2.5" href="/studio">Build Your Own RAG-AI</a></div></details>} key={mode} draft={mode === "agent" ? connectorDraft : undefined} models={[]} mode={mode} onSubmit={handleSend} disabled={isLoading} />
+        <div className="reso-composer-bar workspace-bottom">
+          <div className="workspace-bottom-inner">
+            {awayFromEnd && messages.length > 0 && <button type="button" className="workspace-jump" onClick={goToEnd}><ArrowDown size={14} aria-hidden="true" />Latest</button>}
+            {error && <p role="alert" className="workspace-alert">{error}</p>}
+            {mode === "agent" && attachment && (
+              <button type="button" className="workspace-attachment" disabled={isLoading} onClick={() => attach(undefined)} aria-label={`Remove ${attachment.name}`}>
+                <Link2 size={15} aria-hidden="true" /><span>{attachment.name}</span><X size={14} aria-hidden="true" />
+              </button>
+            )}
+            <ChatComposer
+              key={mode}
+              placeholder={mode === "agent" ? "Ask Reso to work on something…" : "Message Reso Agent…"}
+              subtitle={mode === "agent" ? "Agent mode" : "Chat mode"}
+              draft={mode === "agent" ? connectorDraft : undefined}
+              onSubmit={handleSend}
+              onStop={mode === "chat" ? cancelResponse : undefined}
+              disabled={isLoading}
+              tools={
+                (mode === "agent" || profile.workspaceShortcut) ? (
+                  <button type="button" className="workspace-connect" disabled={isLoading} onClick={() => openSettings(mode === "agent" || profile.actionButton === "connectors")}
+                    title={mode === "agent" ? "Add connector" : "Workspace shortcut"} aria-label={mode === "agent" ? "Add connector" : "Workspace shortcut"}>
+                    <Plug size={17} aria-hidden="true" />
+                  </button>
+                ) : undefined
+              }
+            />
           </div>
         </div>
       </div>

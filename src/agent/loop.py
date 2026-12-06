@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import inspect
 import json
 import logging
 import time
 from typing import Any
 
+from src.agent.approvals import action_signature, resolve
 from src.llm.style import RESPONSE_STYLE
 from src.agent.registry import ToolRegistry, ToolValidationError, validate_against_schema
 from src.llm.factory import create_llm
@@ -158,36 +158,43 @@ async def run_agent(
         unapproved_tools: list[str] = []
         pending_consent_details: list[dict[str, Any]] = []
 
-        remaining = approved_set.copy()
-        for tc in chat_resp.tool_calls:
-            tool_name = tc.name if isinstance(tc.name, str) else str(getattr(tc, "_mock_name", "") or "")
-            spec = registry.get(tool_name) if allowed_tools is None or tool_name in allowed_tools else None
+        protected = []
+        specs = [
+            registry.get(tc.name) if allowed_tools is None or tc.name in allowed_tools else None
+            for tc in chat_resp.tool_calls
+        ]
+        signatures = []
+        for tc, spec in zip(chat_resp.tool_calls, specs):
             if not spec or not spec.enabled or not spec.requires_consent:
                 continue
+            try:
+                validate_against_schema(tc.arguments, spec.input_schema)
+            except ToolValidationError:
+                # Invalid arguments cannot receive an approval; report the validation
+                # error through the normal non-executing path below.
+                continue
+            tool_name = tc.name if isinstance(tc.name, str) else str(getattr(tc, "_mock_name", "") or "")
             server_id = str(getattr(spec, "server_id", "") or "")
-            approval = hashlib.sha256(json.dumps([server_id, tool_name, tc.arguments],
-                sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-            if tool_name in remaining:
-                remaining.remove(tool_name)
-            elif approval in remaining:
-                remaining.remove(approval)
-            else:
-                if tool_name not in unapproved_tools:
-                    unapproved_tools.append(tool_name)
-                pending_consent_details.append({"name": tool_name, "args": tc.arguments})
-                recorded_tool_calls.append(
-                    {
-                        "approval": approval,
-                        "id": tc.id,
-                        "name": tool_name,
-                        "args": tc.arguments,
-                        "result_summary": "Awaiting user consent before execution.",
-                        "status": "pending",
-                        "duration_ms": 0,
-                        "error": None,
-                    }
-                )
+            protected.append((tc, tool_name))
+            signatures.append(action_signature(question, assistant_name, server_id, tool_name, tc.arguments))
 
+        for index, token in resolve(signatures, approved_set):
+            tc, tool_name = protected[index]
+            if tool_name not in unapproved_tools:
+                unapproved_tools.append(tool_name)
+            pending_consent_details.append({"name": tool_name, "args": tc.arguments})
+            recorded_tool_calls.append(
+                {
+                    "approval": token,
+                    "id": tc.id,
+                    "name": tool_name,
+                    "args": tc.arguments,
+                    "result_summary": "Awaiting user consent before execution.",
+                    "status": "pending",
+                    "duration_ms": 0,
+                    "error": None,
+                }
+            )
         if unapproved_tools:
             first_pending = pending_consent_details[0]
             return {
@@ -201,14 +208,12 @@ async def run_agent(
                 "status": "awaiting_consent",
             }
 
-        approved_set = remaining
         messages.append(chat_resp.as_message())
 
-        for tc in chat_resp.tool_calls:
+        for tc, spec in zip(chat_resp.tool_calls, specs):
             if on_activity:
                 on_activity(f"Running {tc.name}")
             start_ts = time.perf_counter()
-            spec = registry.get(tc.name) if allowed_tools is None or tc.name in allowed_tools else None
             error_msg: str | None = None
             serialized_output = ""
             raw_result: Any = None

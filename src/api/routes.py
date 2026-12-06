@@ -58,7 +58,10 @@ _json_write_lock = threading.Lock()
 _idempotency_results: TTLCache[dict[str, Any]] = TTLCache(ttl_seconds=86400)
 
 def _idempotency_key(request: Request) -> str | None:
-    return request.headers.get("Idempotency-Key")
+    key = request.headers.get("Idempotency-Key", "")
+    if key and 1 <= len(key) <= 128:
+        return f"{session_id.get()}:{api_mode.get()}:{key}"
+    return None
 KEYS_PATH = Path("data/keys.json")
 CONFIG_PATH = Path("data/config.json")
 

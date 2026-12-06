@@ -27,11 +27,13 @@ export async function askQuestion(
   question: string,
   assistantName: string = "Assistant",
   consent: string[] = [],
-  mode: "chat" | "agent" = "chat"
+  mode: "chat" | "agent" = "chat",
+  signal?: AbortSignal
 ): Promise<AskApiResponse> {
   const res = await apiFetch("/api/ask", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Reso-Mode": mode },
+    signal,
     body: JSON.stringify({
       question,
       assistant_name: assistantName,
@@ -55,19 +57,26 @@ export async function askQuestionStream(
     body: JSON.stringify({ question, assistant_name: assistantName, consent }),
     signal,
   });
-  if (!res.ok || !res.body) await handleJson(res);
-  const reader = res.body!.getReader();
+  if (!res.ok) await handleJson(res);
+  if (!res.body) throw new Error("The backend returned no response stream.");
+  const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  while (true) {
-    const { value, done } = await reader.read();
-    buffer += decoder.decode(value, { stream: !done });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
-    for (const line of lines) if (line.trim()) onEvent(JSON.parse(line));
-    if (done) break;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) if (line.trim()) onEvent(JSON.parse(line));
+      if (done) break;
+    }
+    if (buffer.trim()) onEvent(JSON.parse(buffer));
+  } finally {
+    // On malformed data or a terminal API error, release the stream promptly.
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
-  if (buffer.trim()) onEvent(JSON.parse(buffer));
 }
 
 export async function fetchConnectors(): Promise<ConnectorInfo[]> {

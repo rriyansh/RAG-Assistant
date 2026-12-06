@@ -42,6 +42,14 @@ Open the [workspace](http://localhost:3000), complete onboarding, and send a mes
 
 **Docker alternative.** After configuring `.env`, run `docker compose up --build api frontend`. The web app uses port 3000 and the API uses port 8000. Compose mounts the host's `data/` directory into the API container so its files survive container replacement.
 
+## Company RAG workspace
+
+Deploy a dedicated company API and open **Company workspace** to sign in, create
+a workspace, add documents, manage team access, and ask questions with sources.
+For production configuration and the boundaries of this implementation, see the
+[company deployment guide](docs/company-mode.md). The personal/demo API is not
+for company data.
+
 ## Working with Reso
 
 | Task | Where to go | What happens |

@@ -35,11 +35,12 @@ export function ConsentPrompt({
           <pre className="rounded bg-slate-950/80 p-2 font-mono text-[11px] text-slate-200 overflow-x-auto whitespace-pre-wrap break-all">
             {JSON.stringify(pending.args, null, 2)}
           </pre>
-          <div className="flex items-center gap-2 pt-1">
+          {!pending.approval && <p role="status">This tool request cannot be approved. Resend the message to get a new request.</p>}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
-              disabled={disabled}
-              onClick={() => onApprove(pending.approval || pending.name)}
+              disabled={disabled || !pending.approval}
+              onClick={() => { if (pending.approval) onApprove(pending.approval); }}
               className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors"
             >
               <Check className="h-3.5 w-3.5" />

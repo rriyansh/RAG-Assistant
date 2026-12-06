@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 class ToolCallSchema(BaseModel):
     id: str = ""
+    approval: str | None = None
     name: str
     args: dict[str, Any] = Field(default_factory=dict)
     result_summary: str = ""
@@ -18,7 +19,7 @@ class ToolCallSchema(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1)
     assistant_name: str = Field(default="Assistant")
-    consent: list[str] = Field(default_factory=list)
+    consent: list[str] = Field(default_factory=list, max_length=32)
 
 
 class AskResponse(BaseModel):

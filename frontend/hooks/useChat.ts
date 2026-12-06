@@ -1,9 +1,18 @@
-// hooks/useChat.ts
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { askQuestion, askQuestionStream } from "../lib/api";
-import { ChatMessageItem, PendingConsent, ToolCall, UserProfile } from "../lib/types";
+import { ChatMessageItem, PendingConsent, UserProfile } from "../lib/types";
+
+const REQUEST_TIMEOUT_MS = 120_000;
+
+function messageId(role: ChatMessageItem["role"]): string {
+  return `${role}-${crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(3))).join("-")}`;
+}
+
+function timestamp(): string {
+  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
 
 export function useChat(
   assistantName: string = "Assistant",
@@ -12,10 +21,12 @@ export function useChat(
   _hydrated = true
 ) {
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activity, setActivity] = useState<string[]>([]);
-  const activeRequest = useRef<AbortController | null>(null);
+  const active = useRef<AbortController | null>(null);
+
+  useEffect(() => () => active.current?.abort(), []);
 
   const sendMessage = useCallback(
     async (
@@ -26,166 +37,123 @@ export function useChat(
       _webSearch = true
     ) => {
       const trimmed = question.trim();
-      if (!trimmed) return;
+      if (!trimmed || active.current) return;
+      const controller = new AbortController();
+      active.current = controller;
+      let timedOut = false;
+      const timeout = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, REQUEST_TIMEOUT_MS);
+      const id = replaceMessageId || messageId("assistant");
+      let content = "";
+      let streaming = false;
 
       setError(null);
       setIsLoading(true);
       setActivity(["Preparing context", "Generating response"]);
-      let streamingMessageId: string | null = null;
 
       if (!replaceMessageId) {
-        const userMessage: ChatMessageItem = {
-          id: `user-${Date.now()}`,
-          role: "user",
-          content: trimmed,
-          timestamp: new Date().toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        };
-        setMessages((prev) => [...prev, userMessage]);
+        setMessages((prev) => [...prev, {
+          id: messageId("user"), role: "user", content: trimmed, timestamp: timestamp(),
+        }]);
       }
 
       try {
-        if (consent.length === 0 && !replaceMessageId) {
-          const id = `assistant-${Date.now()}`;
-          streamingMessageId = id;
-          const controller = new AbortController();
-          activeRequest.current?.abort();
-          activeRequest.current = controller;
-          let content = "";
-          let sources: ChatMessageItem["sources"] = [];
-          setMessages((prev) => [...prev, { id, role: "assistant", content: "", timestamp: "", originalQuestion: trimmed }]);
+        if (mode === "chat" && !consent.length) {
+          // Chat is streamed. Agent uses the tool-aware endpoint below so pending
+          // consent cannot disappear into the text-only stream response.
+          let completed = false;
+          streaming = true;
           await askQuestionStream(trimmed, assistantName, consent, (event) => {
-            if (event.type === "token") content += String(event.content || "");
-            if (Array.isArray(event.citations)) sources = event.citations as ChatMessageItem["sources"];
             if (event.type === "error") throw new Error(String(event.message || "Streaming failed"));
-            setMessages((prev) => prev.map((message) => message.id === id ? { ...message, content, sources } : message));
+            const priorContent = content;
+            if (event.type === "token") content += String(event.content || "");
+            if (event.type === "done") completed = true;
+            if (!content && !completed) return;
+            const sources = Array.isArray(event.citations) ? event.citations as ChatMessageItem["sources"] : undefined;
+            if (priorContent === content && !sources && !completed) return;
+            setMessages((prev) => {
+              const existing = prev.find((message) => message.id === id);
+              const next: ChatMessageItem = {
+                id, role: "assistant", content, sources: sources ?? existing?.sources,
+                timestamp: timestamp(), originalQuestion: trimmed,
+              };
+              return existing ? prev.map((message) => message.id === id ? next : message) : [...prev, next];
+            });
           }, controller.signal, mode);
-          activeRequest.current = null;
-          return;
+          if (!completed || !content.trim()) throw new Error("The response ended unexpectedly. Try sending the message again.");
+        } else {
+          const response = await askQuestion(trimmed, assistantName, consent, mode, controller.signal);
+          const toolCalls = response.tool_calls || [];
+          const pendingNames = new Set(response.pending_consent || []);
+          const pending: PendingConsent[] = toolCalls.filter((call) => call.status === "pending" && pendingNames.has(call.name))
+            .map((call) => ({ name: call.name, args: call.args, approval: call.approval || undefined }));
+          for (const name of pendingNames) {
+            if (!pending.some((item) => item.name === name)) pending.push({ name, args: {} });
+          }
+          const next: ChatMessageItem = {
+            id, role: "assistant", content: response.answer, timestamp: timestamp(),
+            sources: response.sources || [], sourceType: response.source_type || "hybrid",
+            toolCalls, pendingConsent: pending, originalQuestion: trimmed, approvedConsent: consent,
+          };
+          setMessages((prev) => replaceMessageId
+            ? prev.map((message) => message.id === id ? next : message)
+            : [...prev, next]);
         }
-        const response = await askQuestion(trimmed, assistantName, consent, mode);
-        const toolCalls: ToolCall[] = response.tool_calls || [];
-        const pendingNames: string[] = response.pending_consent || [];
-
-        const pendingConsentList: PendingConsent[] = pendingNames.map(
-          (tName) => {
-            const matchingCall = toolCalls.find(
-              (tc) => tc.name === tName && tc.status === "pending"
-            );
-            return {
-              name: tName,
-              args: matchingCall ? matchingCall.args : {},
-            };
-          }
-        );
-
-        const assistantMessage: ChatMessageItem = {
-          id: replaceMessageId || `assistant-${Date.now()}`,
-          role: "assistant",
-          content: response.answer,
-          timestamp: new Date().toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-          sources: response.sources || [],
-          sourceType: response.source_type || "hybrid",
-          toolCalls,
-          pendingConsent: pendingConsentList,
-          originalQuestion: trimmed,
-          approvedConsent: consent,
-        };
-
-        setMessages((prev) => {
-          if (replaceMessageId) {
-            return prev.map((m) =>
-              m.id === replaceMessageId ? assistantMessage : m
-            );
-          }
-          return [...prev, assistantMessage];
-        });
       } catch (err) {
-        const errMsg =
-          err instanceof Error ? err.message : "Failed to get a response.";
-        setError(errMsg);
-        if (streamingMessageId) {
-          setMessages((prev) => prev.filter((message) => message.id !== streamingMessageId));
-        }
-        if (replaceMessageId) {
-          setMessages((prev) => prev.filter((message) => message.id !== replaceMessageId));
+        if (timedOut) setError("The backend took too long to respond. Try again or check the backend connection in Settings.");
+        else if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Failed to get a response.");
+        // Keep partial output on an interrupted stream but never retain an empty
+        // pending bubble. A failed agent approval must not silently re-run.
+        if (streaming && !content.trim() && !replaceMessageId) {
+          setMessages((prev) => prev.filter((message) => message.id !== id));
         }
       } finally {
-        setIsLoading(false);
-        setActivity([]);
+        window.clearTimeout(timeout);
+        if (active.current === controller) {
+          active.current = null;
+          setIsLoading(false);
+          setActivity([]);
+        }
       }
     },
     [assistantName, mode]
   );
 
-  const approveToolConsent = useCallback(
-    async (messageId: string, toolName: string) => {
-      const target = messages.find((m) => m.id === messageId);
-      if (!target || !target.originalQuestion) return;
-
-      const updatedConsent = Array.from(
-        new Set([...(target.approvedConsent || []), toolName])
-      );
-      await sendMessage(target.originalQuestion, updatedConsent, messageId);
-    },
-    [messages, sendMessage]
-  );
+  const approveToolConsent = useCallback(async (messageId: string, toolName: string) => {
+    const target = messages.find((message) => message.id === messageId);
+    if (!target?.originalQuestion || !target.pendingConsent?.some((item) => item.approval === toolName)) return;
+    await sendMessage(target.originalQuestion, [...new Set([...(target.approvedConsent || []), toolName])], messageId);
+  }, [messages, sendMessage]);
 
   const denyToolConsent = useCallback((messageId: string, toolName: string) => {
-    setMessages((prev) =>
-      prev.map((m) => {
-        if (m.id !== messageId) return m;
-        const remaining = (m.pendingConsent || []).filter(
-          (p) => p.name !== toolName
-        );
-        return {
-          ...m,
-          content: `Tool execution of \`${toolName}\` was denied by the user.`,
-          pendingConsent: remaining,
-          toolCalls: (m.toolCalls || []).map((tc) =>
-            tc.name === toolName && tc.status === "pending"
-              ? {
-                  ...tc,
-                  status: "error",
-                  result_summary: "Denied by user.",
-                }
-              : tc
-          ),
-        };
-      })
-    );
+    setMessages((prev) => prev.map((message) => message.id === messageId ? {
+      ...message,
+      content: `Tool execution of \`${message.pendingConsent?.find((item) => (item.approval || item.name) === toolName)?.name || "the selected tool"}\` was denied by the user.`,
+      pendingConsent: (message.pendingConsent || []).filter((item) => (item.approval || item.name) !== toolName),
+      toolCalls: (message.toolCalls || []).map((call) => (call.approval || call.name) === toolName && call.status === "pending"
+        ? { ...call, status: "error", result_summary: "Denied by user." }
+        : call),
+    } : message));
   }, []);
 
   const clearMessages = useCallback(() => {
-    activeRequest.current?.abort();
+    if (active.current) return; // There may be an approved Agent tool in flight.
     setMessages([]);
     setError(null);
   }, []);
 
   const regenerate = useCallback(() => {
     const target = [...messages].reverse().find((message) => message.role === "assistant" && message.originalQuestion);
-    if (target?.originalQuestion) {
-      void sendMessage(target.originalQuestion, target.approvedConsent || [], target.id);
-    }
+    // Previous consent is not carried into a new run; it may choose different actions.
+    if (target?.originalQuestion) void sendMessage(target.originalQuestion, [], target.id);
   }, [messages, sendMessage]);
 
+  const cancelResponse = useCallback(() => active.current?.abort(), []);
   return {
-    messages,
-    activity,
-    isLoading,
-    error,
-    sendMessage,
-    approveToolConsent,
-    denyToolConsent,
-    clearMessages,
-    regenerate,
-    setMessages,
-    cancelResponse: () => activeRequest.current?.abort(),
+    messages, activity, isLoading, error, sendMessage, approveToolConsent, denyToolConsent,
+    clearMessages, regenerate, setMessages, cancelResponse,
   };
 }
 

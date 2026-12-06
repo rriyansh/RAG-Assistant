@@ -1,5 +1,5 @@
 const translations = {
-  en: ["English", "Settings", "Search settings", "Welcome to ResoAgent!", "How can I help you?", "Chat", "Agent", "Web search", "App Language"],
+  en: ["English", "Settings", "Search settings", "Welcome to Reso Agent", "How can I help you?", "Chat", "Agent", "Web search", "App Language"],
   fr: ["Français", "Paramètres", "Rechercher dans les paramètres", "Bienvenue dans ResoAgent !", "Comment puis-je vous aider ?", "Discussion", "Agent", "Recherche web", "Langue de l’application"],
   es: ["Español", "Configuración", "Buscar en la configuración", "¡Te damos la bienvenida a ResoAgent!", "¿Cómo puedo ayudarte?", "Chat", "Agente", "Búsqueda web", "Idioma de la aplicación"],
   hi: ["हिन्दी", "सेटिंग्स", "सेटिंग्स खोजें", "ResoAgent में आपका स्वागत है!", "मैं आपकी क्या मदद करूँ?", "चैट", "एजेंट", "वेब खोज", "ऐप की भाषा"],

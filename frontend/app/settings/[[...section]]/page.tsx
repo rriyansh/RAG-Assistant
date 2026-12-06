@@ -9,8 +9,8 @@ export function generateStaticParams() {
 
 export const metadata = { title: "Workspace settings · Reso Agent" };
 
-export default function SettingsPage({ params }: { params: { section?: string[] } }) {
-  const path = params.section ?? [];
+export default async function SettingsPage({ params }: { params: Promise<{ section?: string[] }> }) {
+  const path = (await params).section ?? [];
   if (path.length > 1 || (path[0] && !sections.has(path[0]))) notFound();
   return <ChatWorkspace initialSettings />;
 }
