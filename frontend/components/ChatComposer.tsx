@@ -9,6 +9,7 @@ interface ChatComposerProps {
   onStop?: () => void;
   disabled?: boolean;
   placeholder: string;
+  mode: "chat" | "agent";
   draft?: { text: string };
   tools?: ReactNode;
 }
@@ -18,6 +19,7 @@ export default function ChatComposer({
   onStop,
   disabled = false,
   placeholder,
+  mode,
   draft,
   tools,
 }: ChatComposerProps) {
@@ -28,10 +30,15 @@ export default function ChatComposer({
   const [enhancing, setEnhancing] = useState(false);
   const [error, setError] = useState("");
   const revision = useRef(0);
+  const current = useRef("");
+  const enhancement = useRef<AbortController | null>(null);
+
+  useEffect(() => () => enhancement.current?.abort(), []);
 
   useEffect(() => {
     if (!draft) return;
     revision.current += 1;
+    current.current = draft.text;
     setValue(draft.text);
     input.current?.focus();
   }, [draft]);
@@ -45,29 +52,42 @@ export default function ChatComposer({
 
   function submit(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    const question = value.trim();
+    const question = current.current.trim();
     if (disabled || !question) return;
     revision.current += 1;
+    current.current = "";
+    enhancement.current?.abort();
     setError("");
     setValue("");
     onSubmit(question);
   }
 
   async function improve() {
-    if (disabled || enhancing || !value.trim()) return;
+    const prompt = current.current.trim();
+    if (disabled || enhancement.current || !prompt) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 25_000);
+    enhancement.current = controller;
     const requestRevision = revision.current;
     setEnhancing(true);
     setError("");
     try {
-      const result = await enhancePrompt(value.trim());
-      if (requestRevision === revision.current) {
+      const result = await enhancePrompt(prompt, mode, controller.signal);
+      if (!controller.signal.aborted && requestRevision === revision.current) {
+        current.current = result;
         setValue(result);
         input.current?.focus();
       }
     } catch {
-      if (requestRevision === revision.current) setError("Could not improve this prompt. You can still send it as written.");
+      if (requestRevision === revision.current && !controller.signal.aborted) {
+        setError("Could not improve this prompt. You can still send it as written.");
+      }
     } finally {
-      setEnhancing(false);
+      window.clearTimeout(timeout);
+      if (enhancement.current === controller) {
+        enhancement.current = null;
+        setEnhancing(false);
+      }
     }
   }
 
@@ -84,12 +104,13 @@ export default function ChatComposer({
         onChange={(event) => {
           revision.current += 1;
           setError("");
+          current.current = event.target.value;
           setValue(event.target.value);
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            submit();
+            if (!event.repeat) submit();
           }
         }}
       />

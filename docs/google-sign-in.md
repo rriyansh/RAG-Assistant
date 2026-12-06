@@ -2,7 +2,10 @@
 
 Reso uses Supabase Auth for Google sign-in. Personal mode can still start
 without an account. Company mode requires a verified account and checks
-workspace membership on the server independently of Google sign-in.
+workspace membership on the server independently of Google sign-in. Personal
+sign-in is not a server-side tenancy boundary: run the personal API only on
+a trusted local or private deployment. Use dedicated Company mode for shared
+company data.
 
 1. Follow [Supabase's Google OAuth setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google).
    Register the Supabase project's exact `https://<project-ref>.supabase.co/auth/v1/callback`

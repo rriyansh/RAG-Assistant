@@ -3,7 +3,7 @@
 Open **Workshop** from the Reso workspace. Use it to plan and prototype a portfolio, a company assistant, or a custom project without sending the brief to an AI provider.
 
 1. Start from a template and enter a project brief. The **Sketch** view shows a pencil-style layout to review before committing to the design.
-2. Switch to the design view and use the inspector to edit the content, font, colours, and layout. Check desktop and mobile framing in the preview.
+2. Switch to Design and edit the font, colours, spacing, corner shape and heading size. Reorder or duplicate sections, check desktop and mobile previews, and use Undo or Redo when you change your mind.
 3. Add source links and notes or import supported text references from your device. Browser imports are intended for design and planning, not for indexing an organization’s data.
 4. Export the project to keep an editable copy, or download the static HTML and implementation guide. Open exported HTML locally if you want to preview it outside Reso. The code is a prototype, not a production agent or an automatically deployed website.
 

@@ -229,6 +229,7 @@ export default function ChatWorkspace({initialSettings = false, initialSettingsS
             )}
             <ChatComposer
               key={mode}
+              mode={mode}
               placeholder={mode === "agent" ? "Ask Reso to work on something…" : "Message Reso Agent…"}
               draft={mode === "agent" ? connectorDraft : undefined}
               onSubmit={handleSend}

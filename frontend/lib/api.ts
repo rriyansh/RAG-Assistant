@@ -176,11 +176,11 @@ export async function fetchThinking(count = 30): Promise<{ messages: string[] }>
   return { messages: messages.slice(0, count) };
 }
 
-export async function enhancePrompt(prompt: string): Promise<string> {
+export async function enhancePrompt(prompt: string, mode: "chat" | "agent", signal?: AbortSignal): Promise<string> {
   const res = await apiFetch("/api/prompt/enhance", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt }),
+    headers: { "Content-Type": "application/json", "X-Reso-Mode": mode },
+    body: JSON.stringify({ prompt }), signal,
   });
   const data = await handleJson<{ enhanced_prompt: string }>(res);
   return data.enhanced_prompt;

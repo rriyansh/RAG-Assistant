@@ -315,8 +315,12 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modalVisible, startInConnectors]);
   const [connectorSearch, setConnectorSearch] = useState("");
+  const [connectorFilter, setConnectorFilter] = useState<"all" | "connected" | "available">("all");
   const [catalogUnavailable, setCatalogUnavailable] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(true);
+  const connectorMutation = React.useRef(false);
+  const keyMutation = React.useRef(false);
+  const catalogViewActive = React.useRef(false);
   const catalogVersion = React.useRef(0);
   const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
   const [activeConnectorFormId, setActiveConnectorFormId] = useState<string | null>(null);
@@ -343,12 +347,25 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
 
   useEffect(() => {
     if (!modalVisible) return;
-    if (activeTab === "keys" || activeTab === "model") void loadAllData();
-    if (activeTab === "connectors") void reloadConnectors();
+    if (activeTab === "keys" || activeTab === "model") {
+      const keyRequests = loadVersion;
+      void loadAllData();
+      return () => { ++keyRequests.current; };
+    }
+    if (activeTab === "connectors") {
+      const catalogRequests = catalogVersion;
+      catalogViewActive.current = true;
+      void reloadConnectors();
+      return () => {
+        catalogViewActive.current = false;
+        ++catalogRequests.current;
+      };
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modalVisible, activeTab, keyMode]);
 
   async function reloadConnectors() {
+    if (connectorMutation.current) return;
     const version = ++catalogVersion.current;
     setCatalogLoading(true);
     setConnectorError(null);
@@ -408,58 +425,59 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
     setConnectors(current => current.map(item => item.id === service.id ? service : item));
   }
 
-  async function handleConnectService(e: React.FormEvent, service: ConnectorInfo) {
-    e.preventDefault();
-    if (connectorBusyId || catalogUnavailable) return;
+  async function mutateConnector(service: ConnectorInfo, action: (isCurrent: () => boolean) => Promise<void>, failure: string) {
+    if (connectorMutation.current || catalogUnavailable || catalogLoading) return;
+    connectorMutation.current = true;
+    const version = ++catalogVersion.current;
     setConnectorError(null);
     setConnectorBusyId(service.id);
     try {
+      await action(() => catalogVersion.current === version);
+    } catch {
+      if (catalogVersion.current === version) setConnectorError(failure);
+    } finally {
+      connectorMutation.current = false;
+      setConnectorBusyId(null);
+      if (catalogViewActive.current && catalogVersion.current !== version) void reloadConnectors();
+    }
+  }
+
+  function handleConnectService(e: React.FormEvent, service: ConnectorInfo) {
+    e.preventDefault();
+    if (service.id !== activeConnectorFormId) return;
+    return mutateConnector(service, async isCurrent => {
       const payload = Object.fromEntries(service.fields.map(field => [field.key, connectorCredentials[field.key]?.trim() || ""]));
+      setConnectorCredentials({});
       const result = await connectService(service.id, payload);
       if (!result.connected) throw new Error("The provider did not confirm the connection.");
+      if (!isCurrent()) return;
       replaceConnector(result);
-      setConnectorCredentials({});
-      setActiveConnectorFormId(null);
-    } catch (err) {
-      setConnectorError(err instanceof Error ? err.message : "Connection failed.");
-    } finally {
-      setConnectorBusyId(null);
-    }
+      setActiveConnectorFormId(current => current === service.id ? null : current);
+    }, "Could not verify this connection. Check the connector credentials and try again.");
   }
 
-  async function handleToggleConnector(service: ConnectorInfo, enabled: boolean) {
-    if (connectorBusyId || catalogUnavailable) return;
-    setConnectorError(null);
-    setConnectorBusyId(service.id);
-    try {
-      replaceConnector(await toggleConnector(service.id, enabled));
-    } catch (err) {
-      setConnectorError(err instanceof Error ? err.message : "Could not update this connector.");
-    } finally {
-      setConnectorBusyId(null);
-    }
+  function handleToggleConnector(service: ConnectorInfo, enabled: boolean) {
+    return mutateConnector(service, async isCurrent => {
+      const result = await toggleConnector(service.id, enabled);
+      if (isCurrent()) replaceConnector(result);
+    }, "Could not update this connector.");
   }
 
-  async function handleDisconnectService(service: ConnectorInfo) {
-    if (connectorBusyId || catalogUnavailable) return;
-    setConnectorError(null);
-    setConnectorBusyId(service.id);
-    try {
+  function handleDisconnectService(service: ConnectorInfo) {
+    return mutateConnector(service, async isCurrent => {
       await disconnectService(service.id);
+      if (!isCurrent()) return;
       if (service.category === "custom") setConnectors(current => current.filter(item => item.id !== service.id));
       else replaceConnector({ ...service, connected: false, enabled: false, status: "disconnected", account_label: "" });
-    } catch (err) {
-      setConnectorError(err instanceof Error ? err.message : "Disconnect failed.");
-    } finally {
-      setConnectorBusyId(null);
-    }
+    }, "Disconnect failed.");
   }
 
   async function handleSaveKey(event: React.FormEvent) {
     event.preventDefault();
-    if (keyBusy) return;
+    if (keyMutation.current) return;
     const targetProvider = detectedProvider || selectedProvider;
     if (!apiKeyInput.trim() && targetProvider !== "ollama") return;
+    keyMutation.current = true;
     setKeyBusy(true);
     setKeyFailed(false);
     setKeyStatusMsg("Verifying connection…");
@@ -499,11 +517,14 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
       setKeyFailed(true);
       setKeyStatusMsg(err instanceof Error ? err.message : "Could not verify the connection.");
     } finally {
+      keyMutation.current = false;
       setKeyBusy(false);
     }
   }
 
   async function handleActivateFreeNvidia() {
+    if (keyMutation.current) return;
+    keyMutation.current = true;
     setKeyBusy(true);
     setKeyFailed(false);
     try {
@@ -522,11 +543,14 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
       setKeyFailed(true);
       setKeyStatusMsg(err instanceof Error ? err.message : "Could not activate free tier.");
     } finally {
+      keyMutation.current = false;
       setKeyBusy(false);
     }
   }
 
   async function handleDeleteKey(provider: string) {
+    if (keyMutation.current) return;
+    keyMutation.current = true;
     setKeyBusy(true);
     setKeyFailed(false);
     setKeyStatusMsg(null);
@@ -539,12 +563,15 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
       setKeyFailed(true);
       setKeyStatusMsg(err instanceof Error ? err.message : "Could not remove the connection.");
     } finally {
+      keyMutation.current = false;
       setKeyBusy(false);
     }
   }
 
   async function handleSaveModelConfig() {
+    if (keyMutation.current) return;
     setKeyFailed(false);
+    keyMutation.current = true;
     setKeyBusy(true);
     try {
       await updateConfig(config, keyMode);
@@ -554,13 +581,16 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
       setKeyFailed(true);
       setKeyStatusMsg(err instanceof Error ? err.message : "Failed to save.");
     } finally {
+      keyMutation.current = false;
       setKeyBusy(false);
     }
   }
 
   const query = connectorSearch.trim().toLowerCase();
   const matches = connectors.filter(item =>
-    [item.name, item.description, item.id].some(value => value.toLowerCase().includes(query))
+    [item.name, item.description, item.id].some(value => value.toLowerCase().includes(query)) &&
+    (connectorFilter === "all" || (item.status !== "unavailable" &&
+      (connectorFilter === "connected" ? item.connected && !item.built_in : item.built_in || item.connected || item.fields.length > 0)))
   );
   const keyProvider = detectedProvider || selectedProvider;
   const savedConnections = Object.entries(keys).filter(([, info]) =>
@@ -922,6 +952,13 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
                 <button type="button" className="reso-secondary reso-icon-button" onClick={reloadConnectors} title="Refresh connectors"
                   aria-label="Refresh connectors" disabled={catalogLoading || Boolean(connectorBusyId)}><RotateCw size={17} aria-hidden="true" /></button>
               </div>
+              <fieldset className="reso-key-modes">
+                <legend>Show connectors</legend>
+                {(["all", "connected", "available"] as const).map(filter => <button key={filter} type="button"
+                  aria-pressed={connectorFilter === filter} onClick={() => setConnectorFilter(filter)}>
+                  {{ all: "All", connected: "Connected", available: "Available" }[filter]}
+                </button>)}
+              </fieldset>
               {connectorNotice && <p role="status" className="reso-connection-notice">{connectorNotice}</p>}
               {connectorError && <p role="alert" className="reso-connection-alert">{connectorError}</p>}
               {catalogLoading && !connectors.length && <p role="status" className="reso-connection-notice">Loading connectors…</p>}
@@ -958,7 +995,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
                           <span className="reso-connector-logo"><ConnectorBrandLogo id={conn.id} /></span>
                           <div className="reso-connector-copy">
                             <div><h4>{conn.name}</h4>
-                              {conn.built_in && <span className="reso-connector-state">{live ? "Built in" : "Unavailable"}</span>}
+                              {conn.built_in && live && <span className="reso-connector-state">Built in</span>}
                               {!conn.built_in && conn.connected && <span className="reso-connector-state" data-connected={usable || undefined}>{usable ? "Connected" : "Paused"}</span>}
                             </div>
                             <p>{conn.description}</p>
@@ -966,7 +1003,7 @@ export function SettingsModal({ startInConnectors, connectorNotice, conversation
                           <div className="reso-connector-actions">
                             {!live ? <span className="reso-connector-state">Unavailable</span> :
                               conn.built_in || conn.connected ? <>
-                                {usable && <button type="button" className="reso-secondary" aria-label={`Use ${conn.name} in Agent`}
+                                {usable && <button type="button" className="reso-secondary" disabled={disabled} aria-label={`Use ${conn.name} in Agent`}
                                   onClick={() => { closeSheet(); onUseConnector(connectorPrompt(conn), conn); }}>Use in Agent</button>}
                                 <button type="button" className="reso-secondary" disabled={disabled} aria-label={`${conn.enabled ? "Pause" : "Enable"} ${conn.name}`}
                                   onClick={() => handleToggleConnector(conn, !conn.enabled)}>{conn.enabled ? "Pause" : "Enable"}</button>
