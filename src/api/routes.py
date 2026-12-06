@@ -40,11 +40,17 @@ from src.api.schemas import (
 )
 from src.api.rate_limit import rate_limit
 from src.generation.generator import generate_answer
+from src.llm.provider import ProviderResponseError
 from src.llm.factory import (
-    PROVIDER_BASE_URLS,
     PROVIDER_DEFAULT_MODELS,
+    ProviderConfigurationError,
+    RUNTIME_ENTRY,
     create_llm,
     get_builtin_nvidia_key,
+    provider_endpoint,
+    provider_id,
+    resolve_provider,
+    runtime_config,
 )
 from src.retrieval.hybrid_retriever import hybrid_retrieve
 from src.agent.mcp import MCPValidationError, mcp_manager
@@ -54,11 +60,14 @@ from src.utils.workspace import api_mode, session_id, workspace_path
 router = APIRouter()
 logger = logging.getLogger(__name__)
 _response_cache: TTLCache[AskResponse] = TTLCache(ttl_seconds=120)
-_json_write_lock = threading.Lock()
+_json_write_lock = threading.RLock()
 _idempotency_results: TTLCache[dict[str, Any]] = TTLCache(ttl_seconds=86400)
 
 def _idempotency_key(request: Request) -> str | None:
-    return request.headers.get("Idempotency-Key")
+    key = request.headers.get("Idempotency-Key", "")
+    if key and 1 <= len(key) <= 128:
+        return f"{session_id.get()}:{api_mode.get()}:{key}"
+    return None
 KEYS_PATH = Path("data/keys.json")
 CONFIG_PATH = Path("data/config.json")
 
@@ -68,7 +77,8 @@ def _read_json(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
@@ -92,7 +102,6 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
                 pass
             Path(temporary_name).unlink(missing_ok=True)
             raise
-        os.chmod(path, 0o600)
 
 
 def _detect_provider(api_key: str) -> str:
@@ -113,18 +122,24 @@ def _detect_provider(api_key: str) -> str:
         return "deepseek"
     if k.startswith("sk-qwen-") or k.startswith("qwen-"):
         return "qwen"
+    if k.startswith(("sk-proj-", "sk-svcacct-")):
+        return "openai"
     if k.startswith("sk-"):
         return "openai"
     return "custom"
 
 
 def _run_legacy(question: str, assistant_name: str) -> AskResponse:
-    ret = hybrid_retrieve(question)
-    chunks: list[Any] = (
-        ret.get("results", ret.get("chunks", []))
-        if isinstance(ret, dict)
-        else (list(ret) if isinstance(ret, list) else [])
-    )
+    try:
+        ret = hybrid_retrieve(question)
+        chunks: list[Any] = (
+            ret.get("results", ret.get("chunks", []))
+            if isinstance(ret, dict)
+            else (ret[0] if isinstance(ret, tuple) else list(ret or []))
+        )
+    except Exception as exc:
+        logger.info("Optional retrieval unavailable error_type=%s", type(exc).__name__)
+        chunks = []
     gen = generate_answer(question, chunks, assistant_name=assistant_name)
     ans = gen.get("answer", "") if isinstance(gen, dict) else str(gen)
     return AskResponse(
@@ -165,7 +180,7 @@ async def health_ready():
             await asyncio.wait_for(asyncio.to_thread(operation), timeout=8)
             return {"status": "ok"}
         except Exception as exc:
-            return {"status": "error", "message": str(exc)[:160]}
+            return {"status": "error", "message": f"{name} unavailable ({type(exc).__name__})"}
 
     from src.embeddings.vector_store import get_collection
     from src.embeddings.embedder import embed_query
@@ -182,16 +197,25 @@ async def health_ready():
 @router.post("/ask", response_model=AskResponse, dependencies=[Depends(rate_limit("ask"))])
 async def ask(req: AskRequest) -> AskResponse:
     started = time.perf_counter()
-    cache_key = f"{session_id.get()}:{req.assistant_name}:{req.question}"
+    cache_key = f"{session_id.get()}:{api_mode.get()}:{req.assistant_name}:{req.question}"
     if not req.consent:
         cached = _response_cache.get(cache_key)
         if cached is not None:
             return cached
+    if api_mode.get() == "chat":
+        try:
+            llm = create_llm()
+            return AskResponse(answer=await asyncio.to_thread(llm.generate, req.question), source_type="model")
+        except Exception as exc:
+            raise HTTPException(502, _provider_message(exc, verification=False)) from exc
     if (
         os.getenv("AGENT_ENABLED", "true").lower() == "false"
         or not registry.list_for_llm()
     ):
-        response = await asyncio.to_thread(_run_legacy, req.question, req.assistant_name)
+        try:
+            response = await asyncio.to_thread(_run_legacy, req.question, req.assistant_name)
+        except Exception as exc:
+            raise HTTPException(502, _provider_message(exc, verification=False)) from exc
         logger.info("llm_call tokens=%d latency_ms=%d estimated_cost=%.6f", len(response.answer.split()), int((time.perf_counter()-started)*1000), 0.0)
         _response_cache.set(cache_key, response)
         return response
@@ -200,7 +224,12 @@ async def ask(req: AskRequest) -> AskResponse:
             req.question, req.assistant_name, registry, consent=req.consent
         )
     except ToolNotSupportedError:
-        return await asyncio.to_thread(_run_legacy, req.question, req.assistant_name)
+        try:
+            return await asyncio.to_thread(_run_legacy, req.question, req.assistant_name)
+        except Exception as exc:
+            raise HTTPException(502, _provider_message(exc, verification=False)) from exc
+    except Exception as exc:
+        raise HTTPException(502, _provider_message(exc, verification=False)) from exc
     response = AskResponse(
         answer=res.get("answer", ""),
         sources=res.get("sources", []),
@@ -245,6 +274,7 @@ async def stream_answer(req: AskRequest, request: Request) -> StreamingResponse:
             sentinel = object()
             def next_token():
                 return next(iterator, sentinel)
+            delivered_text = False
             while True:
                 if await request.is_disconnected():
                     close = getattr(iterator, "close", None)
@@ -254,7 +284,10 @@ async def stream_answer(req: AskRequest, request: Request) -> StreamingResponse:
                 token = await asyncio.to_thread(next_token)
                 if token is sentinel:
                     break
+                delivered_text = delivered_text or bool(token and token.strip())
                 yield json.dumps({"type": "token", "content": token}) + "\n"
+            if not delivered_text:
+                raise ProviderResponseError("Empty text stream")
             yield json.dumps(
                 {
                     "type": "done",
@@ -267,39 +300,22 @@ async def stream_answer(req: AskRequest, request: Request) -> StreamingResponse:
             raise
         except Exception as exc:
             status = getattr(exc, "status_code", None)
-            if status in {401, 403}:
-                message = "The active provider rejected the API key. Verify and activate it in Settings."
-            elif status in {404, 410}:
-                message = "The selected model is unavailable. Verify the API key again to select an available model."
-            else:
-                message = "The model request failed. Check the active provider and backend connection."
+            message = _provider_message(exc, verification=False)
             logger.warning("stream request failed provider_status=%s error_type=%s", status, type(exc).__name__)
             yield json.dumps({"type": "error", "message": message}) + "\n"
 
     return StreamingResponse(events(), media_type="application/x-ndjson")
 
 
-@router.get("/models")
+@router.get("/models", dependencies=[Depends(rate_limit("keys"))])
 async def models() -> dict[str, Any]:
-    def discover() -> list[str]:
-        import requests
-
-        cfg = _read_json(CONFIG_PATH)
-        provider = str(cfg.get("provider", "nvidia"))
-        base_url = str(cfg.get("base_url") or PROVIDER_BASE_URLS.get(provider, "")).rstrip("/")
-        keys = _read_json(KEYS_PATH)
-        entry = keys.get(provider, {})
-        api_key = entry.get("api_key", "") if isinstance(entry, dict) else ""
-        response = requests.get(f"{base_url}/models", headers={"Authorization": f"Bearer {api_key}"}, timeout=10)
-        response.raise_for_status()
-        return [str(item["id"]) for item in response.json().get("data", []) if item.get("id")]
-
     try:
-        return {"models": await asyncio.to_thread(discover)}
+        client = create_llm()
+        models = await asyncio.wait_for(asyncio.to_thread(client.list_models), 12)
+        return {"models": models}
     except Exception:
-        cfg = _read_json(CONFIG_PATH)
-        provider = str(cfg.get("provider", "nvidia"))
-        return {"models": [PROVIDER_DEFAULT_MODELS.get(provider, "gpt-4o-mini")]}
+        _, _, model = _runtime_display()
+        return {"models": [model] if model else []}
 
 
 @router.get("/connectors", response_model=ConnectorsListResponse, dependencies=[Depends(rate_limit("connectors"))])
@@ -422,21 +438,72 @@ async def delete_mcp_server(server_id: str) -> dict[str, Any]:
     return {"removed": True, "id": server_id}
 
 
+def _write_key_state(keys: dict[str, Any]) -> None:
+    _write_json(KEYS_PATH, keys)
+    _response_cache.clear()
+
+
+def _runtime_display() -> tuple[str, str, str]:
+    cfg = runtime_config()
+    try:
+        provider, _, base, model, _ = resolve_provider()
+        return provider, base, model
+    except (ValueError, ProviderConfigurationError):
+        provider = str(cfg.get("provider") or os.getenv("LLM_PROVIDER") or "nvidia")
+        return provider, str(cfg.get("base_url") or ""), str(cfg.get("model") or PROVIDER_DEFAULT_MODELS.get(provider, ""))
+
+
+def _safe_key(raw: str, provider: str) -> str:
+    token = raw.strip()
+    if not token and provider != "ollama":
+        raise ValueError("Enter an API key for the selected provider.")
+    if any(character.isspace() or ord(character) < 33 or ord(character) > 126 for character in token):
+        raise ValueError("Enter the key as a single line without spaces.")
+    return token
+
+
+def _provider_message(exc: Exception, *, verification: bool) -> str:
+    if isinstance(exc, ProviderConfigurationError):
+        return str(exc)
+    status = getattr(exc, "status_code", None)
+    if status in {401, 403}:
+        return "The provider rejected this key or denied model access. Check the key and its permissions."
+    if status == 402:
+        return "This provider requires credits or an enabled billing plan for the selected model."
+    if status == 429:
+        return "The provider rate limit or quota was reached. Wait or check the provider’s quota."
+    if status in {404, 410}:
+        return "The selected model or endpoint is unavailable. Check the model ID in your provider account."
+    if status in {400, 405, 422}:
+        return "The provider could not use this model. Check its exact ID and chat API compatibility."
+    if isinstance(status, int) and status >= 500:
+        return "The provider is temporarily unavailable. Try again shortly."
+    if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():
+        return "The provider didn’t respond in time. Check its status or try another available model."
+    if isinstance(exc, ProviderResponseError):
+        return "The provider connected but did not return a text reply. Check that the selected model supports chat."
+    if verification:
+        return "Couldn’t reach the provider from the backend. Check the endpoint and backend connection."
+    return "The model request failed. Check the active provider and model in Settings."
+
+
 @router.get("/keys", dependencies=[Depends(rate_limit("keys"))])
 async def get_keys() -> dict[str, Any]:
     raw = _read_json(KEYS_PATH)
-    cfg = _read_json(CONFIG_PATH)
-    masked = {
-        p: {
-            "configured": True,
-            "masked_key": f"{str(v.get('api_key', ''))[:4]}...{str(v.get('api_key', ''))[-3:]}",
-        }
-        for p, v in raw.items()
-        if isinstance(v, dict) and v.get("api_key")
-    }
-    if "nvidia" not in masked and get_builtin_nvidia_key():
-        masked["nvidia"] = {"configured": True, "masked_key": "Free Built-in Tier"}
-    return {"keys": masked, "active_provider": cfg.get("provider", "nvidia")}
+    provider, _, _ = _runtime_display()
+    masked = {}
+    for name, entry in raw.items():
+        if name == RUNTIME_ENTRY or not isinstance(entry, dict):
+            continue
+        value = str(entry.get("api_key") or "")
+        if value or name == "ollama":
+            # Never echo a short credential in full or reveal its identifying prefix.
+            label = f"•••• {value[-4:]}" if len(value) >= 12 else ("Configured" if value else "Local model")
+            masked[name] = {"configured": True, "masked_key": label, "verified": bool(entry.get("verified"))}
+    hosted_ready = bool(get_builtin_nvidia_key())
+    if "nvidia" not in masked and hosted_ready:
+        masked["nvidia"] = {"configured": True, "masked_key": "Hosted NVIDIA", "verified": False}
+    return {"keys": masked, "active_provider": provider, "hosted_ready": hosted_ready}
 
 
 @router.post("/keys/detect", dependencies=[Depends(rate_limit("keys"))])
@@ -444,72 +511,98 @@ async def detect_key(req: KeyDetectRequest) -> dict[str, str]:
     return {"provider": _detect_provider(req.api_key)}
 
 
+def _save_provider(provider: str, secret: str, endpoint: str, model: str, *, activate: bool) -> None:
+    # The active provider, mode-scoped model and key change together in one atomic file.
+    # A failed verification never calls this function; prior settings stay intact.
+    with _json_write_lock:
+        keys = _read_json(KEYS_PATH)
+        cfg = runtime_config()
+        keys[provider] = {"api_key": secret, "base_url": endpoint, "model": model, "verified": activate}
+        if activate:
+            cfg.update(provider=provider, base_url=endpoint, model=model, hosted=False)
+            keys[RUNTIME_ENTRY] = cfg
+        _write_key_state(keys)
+
+
+def _verify_text_model(provider: str, secret: str, endpoint: str, selected_model: str) -> str:
+    from src.llm.provider import LLMProvider
+
+    budget = 384 if provider == "kilo" or selected_model.startswith(("o1", "o3", "gpt-5")) else 64
+
+    def client(model_id: str):
+        return LLMProvider(api_key=secret, base_url=endpoint, model=model_id,
+                           max_tokens=budget, timeout=7.0, retry_attempts=0)
+
+    primary = client(selected_model)
+    try:
+        if not primary.generate("Reply with just OK.").strip():
+            raise ProviderResponseError("Empty model verification response")
+        return selected_model
+    except Exception as failed:
+        if getattr(failed, "status_code", None) not in {404, 410} or provider not in {"custom", "kilo", "openrouter"}:
+            raise
+        # Limit automatic rollover to chat-like models on the same verified endpoint.
+        # For free gateways never fall back to a billable/unknown-priced model.
+        options = primary.list_models()
+        candidate = next((name for name in options if name != selected_model
+                          and (("chat" in name.lower() or "instruct" in name.lower()) if provider == "custom"
+                               else name.lower().endswith(":free"))), None)
+        if not candidate:
+            raise failed
+        if not client(candidate).generate("Reply with just OK.").strip():
+            raise ProviderResponseError("Empty model verification response")
+        return candidate
+
+
 @router.post("/keys/test", dependencies=[Depends(rate_limit("keys"))])
 async def test_key(req: KeyTestRequest) -> dict[str, Any]:
-    provider_id = req.provider.lower()
-    base_url = req.base_url or PROVIDER_BASE_URLS.get(
-        provider_id, "https://api.openai.com/v1"
-    )
-    model = req.model or PROVIDER_DEFAULT_MODELS.get(provider_id, "gpt-4o-mini")
-    def verified(active_model: str) -> dict[str, Any]:
-        if req.activate:
-            keys = _read_json(KEYS_PATH)
-            keys[provider_id] = {"api_key": req.api_key, "base_url": base_url, "model": active_model}
-            _write_json(KEYS_PATH, keys)
-            config = _read_json(CONFIG_PATH)
-            config.update(provider=provider_id, base_url=base_url, model=active_model)
-            _write_json(CONFIG_PATH, config)
-        return {"valid": True, "provider": provider_id, "model": active_model}
     try:
-        from src.llm.provider import LLMProvider
-
-        p = LLMProvider(
-            api_key=req.api_key,
-            base_url=base_url,
-            model=model,
-            max_tokens=8,
-            timeout=15.0,
-        )
-        await asyncio.to_thread(p.generate, "OK")
-        return verified(model)
+        provider = provider_id(req.provider)
+        secret = _safe_key(req.api_key, provider)
+        endpoint = provider_endpoint(provider, req.base_url or "")
+        model = (req.model or "").strip() or PROVIDER_DEFAULT_MODELS.get(provider, "")
+        if not model:
+            raise ValueError("Enter the exact model ID for your custom provider.")
+    except ValueError as exc:
+        return {"valid": False, "error": str(exc)}
+    try:
+        active_model = await asyncio.wait_for(asyncio.to_thread(_verify_text_model, provider, secret, endpoint, model), 24)
     except Exception as exc:
-        status = getattr(exc, "status_code", None)
-        if status in {404, 410}:
-            try:
-                available = await asyncio.to_thread(p.list_models)
-                fallback = next((item for item in available if "instruct" in item.lower() or "chat" in item.lower()), available[0])
-                retry = LLMProvider(api_key=req.api_key, base_url=base_url, model=fallback, max_tokens=8, timeout=15.0)
-                await asyncio.to_thread(retry.generate, "OK")
-                return verified(fallback)
-            except Exception as fallback_exc:
-                exc = fallback_exc
-                status = getattr(exc, "status_code", status)
-        if status in {401, 403}:
-            message = f"Provider rejected the API key (HTTP {status})."
-        elif isinstance(status, int):
-            message = f"Provider request failed (HTTP {status}). Check the provider, model, and endpoint."
-        else:
-            message = "Provider could not be reached. Check the endpoint and try again."
-        return {"valid": False, "error": message}
+        # Never return upstream request data, URLs, payloads, or credentials.
+        return {"valid": False, "error": _provider_message(exc, verification=True)}
+    if req.activate:
+        try:
+            _save_provider(provider, secret, endpoint, active_model, activate=True)
+        except OSError:
+            return {"valid": False, "error": "The key verified, but this backend couldn’t save it. Check the backend data folder or volume permissions."}
+    return {"valid": True, "provider": provider, "model": active_model}
 
 
 @router.post("/keys/set", dependencies=[Depends(rate_limit("keys"))])
 async def set_key(req: KeySetRequest) -> dict[str, Any]:
-    data = _read_json(KEYS_PATH)
-    data[req.provider.lower()] = {
-        "api_key": req.api_key,
-        "base_url": req.base_url,
-        "model": req.model,
-    }
-    _write_json(KEYS_PATH, data)
+    try:
+        provider = provider_id(req.provider)
+        secret = _safe_key(req.api_key, provider)
+        endpoint = provider_endpoint(provider, req.base_url or "") if provider != "custom" or req.base_url else ""
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    try:
+        _save_provider(provider, secret, endpoint, (req.model or "").strip(), activate=False)
+    except OSError as exc:
+        raise HTTPException(503, "The backend couldn’t save the key. Check data folder permissions.") from exc
     return {"status": "ok"}
 
 
 @router.delete("/keys/{provider}", dependencies=[Depends(rate_limit("keys"))])
 async def del_key(provider: str) -> dict[str, str]:
-    data = _read_json(KEYS_PATH)
-    data.pop(provider.lower(), None)
-    _write_json(KEYS_PATH, data)
+    try:
+        name = provider_id(provider)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    with _json_write_lock:
+        keys = _read_json(KEYS_PATH)
+        keys.pop(name, None)
+        _write_key_state(keys)
     return {"status": "deleted"}
 
 
@@ -537,28 +630,56 @@ async def enhance(req: PromptEnhanceRequest) -> dict[str, str]:
 
 @router.get("/config")
 async def get_cfg() -> dict[str, Any]:
-    cfg = _read_json(CONFIG_PATH)
+    cfg = runtime_config()
+    provider, base, model = _runtime_display()
     return {
-        "provider": cfg.get("provider", "nvidia"),
-        "model": cfg.get("model", "meta/llama-3.1-70b-instruct"),
-        "base_url": cfg.get("base_url", ""),
+        "provider": provider,
+        "model": model,
+        "base_url": base,
         "temperature": float(cfg.get("temperature", 0.3)),
         "max_tokens": int(cfg.get("max_tokens", 1024)),
         "top_p": float(cfg.get("top_p", 0.9)),
+        "hosted": bool(cfg.get("hosted")),
     }
+
+
+def _update_runtime(updates: dict[str, Any]) -> dict[str, Any]:
+    with _json_write_lock:
+        cfg = runtime_config()
+        keys = _read_json(KEYS_PATH)
+        requested = updates.get("provider")
+        if requested:
+            name = provider_id(requested)
+            updates["provider"] = name
+            if name != cfg.get("provider"):
+                cfg.pop("base_url", None)
+                cfg.pop("model", None)
+                cfg["hosted"] = False
+        cfg.update(updates)
+        name = cfg.get("provider")
+        if name:
+            if cfg.get("hosted") and (name != "nvidia" or not get_builtin_nvidia_key()):
+                raise ValueError("Hosted NVIDIA is not configured on this backend.")
+            if cfg.get("base_url"):
+                cfg["base_url"] = provider_endpoint(name, cfg["base_url"])
+        keys[RUNTIME_ENTRY] = cfg
+        _write_key_state(keys)
+        return cfg
 
 
 @router.post("/config")
 async def set_cfg(req: ConfigUpdateRequest) -> dict[str, Any]:
-    cfg = _read_json(CONFIG_PATH)
-    cfg.update(req.model_dump(exclude_none=True))
-    _write_json(CONFIG_PATH, cfg)
+    try:
+        cfg = _update_runtime(req.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     return {"status": "ok", "config": cfg}
 
 
 @router.post("/config/params")
 async def set_params(req: ConfigParamsUpdateRequest) -> dict[str, Any]:
-    cfg = _read_json(CONFIG_PATH)
-    cfg.update(req.model_dump(exclude_none=True))
-    _write_json(CONFIG_PATH, cfg)
+    try:
+        _update_runtime(req.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     return {"status": "ok"}

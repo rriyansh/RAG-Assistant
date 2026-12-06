@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { disconnectService } from "@/lib/api";
 import { apiFetch } from "@/lib/api-client";
 
@@ -32,7 +33,7 @@ export default function GitHubConnection() {
     finally {setBusy(false);}
   }
   return <main className="mx-auto max-w-lg space-y-5 px-5 py-12">
-    <a href="/">← Workspace</a><h1 className="text-2xl font-semibold">GitHub connection</h1>
+    <Link href="/">← Workspace</Link><h1 className="text-2xl font-semibold">GitHub connection</h1>
     {connected === false && <p>Connect GitHub from Settings → Connectors. OAuth authorization is available only through a configured hosted server.</p>}
     {connected && <form className="grid gap-4" onSubmit={e=>{e.preventDefault();void manage(false)}}>
       <label>Default repository<input className="block w-full rounded-lg border bg-transparent p-2" value={repository} placeholder="owner/repository" onChange={e=>setRepository(e.target.value)}/></label>

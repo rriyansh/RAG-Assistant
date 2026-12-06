@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 class ToolCallSchema(BaseModel):
     id: str = ""
+    approval: str | None = None
     name: str
     args: dict[str, Any] = Field(default_factory=dict)
     result_summary: str = ""
@@ -18,7 +19,7 @@ class ToolCallSchema(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1)
     assistant_name: str = Field(default="Assistant")
-    consent: list[str] = Field(default_factory=list)
+    consent: list[str] = Field(default_factory=list, max_length=32)
 
 
 class AskResponse(BaseModel):
@@ -111,22 +112,22 @@ class ConnectorToggleRequest(BaseModel):
 
 
 class KeyDetectRequest(BaseModel):
-    api_key: str
+    api_key: str = Field(max_length=8192)
 
 
 class KeyTestRequest(BaseModel):
-    provider: str
-    api_key: str
+    provider: str = Field(min_length=1, max_length=60)
+    api_key: str = Field(default="", max_length=8192)
     activate: bool = False
-    base_url: str | None = None
-    model: str | None = None
+    base_url: str | None = Field(default=None, max_length=2048)
+    model: str | None = Field(default=None, max_length=300)
 
 
 class KeySetRequest(BaseModel):
-    provider: str
-    api_key: str
-    base_url: str | None = None
-    model: str | None = None
+    provider: str = Field(min_length=1, max_length=60)
+    api_key: str = Field(default="", max_length=8192)
+    base_url: str | None = Field(default=None, max_length=2048)
+    model: str | None = Field(default=None, max_length=300)
 
 
 class ThinkingGenerateRequest(BaseModel):
@@ -140,17 +141,18 @@ class PromptEnhanceRequest(BaseModel):
 
 class ConfigUpdateRequest(BaseModel):
     provider: str | None = None
+    hosted: bool | None = None
     model: str | None = None
     base_url: str | None = None
-    temperature: float | None = None
-    max_tokens: int | None = None
-    top_p: float | None = None
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    max_tokens: int | None = Field(default=None, ge=1, le=32768)
+    top_p: float | None = Field(default=None, ge=0, le=1)
 
 
 class ConfigParamsUpdateRequest(BaseModel):
-    temperature: float | None = None
-    max_tokens: int | None = None
-    top_p: float | None = None
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    max_tokens: int | None = Field(default=None, ge=1, le=32768)
+    top_p: float | None = Field(default=None, ge=0, le=1)
 
 class GitHubCommitRequest(BaseModel):
     args: dict[str, Any]

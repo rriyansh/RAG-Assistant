@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { apiFetch } from "@/lib/api-client";
 import { triggerBlobDownload } from "@/lib/utils";
 
@@ -14,7 +15,7 @@ const initial: Definition = {name:"My assistant", welcome:"How can I help?", ins
 async function api<T>(path:string, method="GET", value?:unknown): Promise<T> {
   const response = await apiFetch("/api/studio"+path, {method, cache:"no-store", headers:{"Content-Type":"application/json"}, body:value === undefined ? undefined : JSON.stringify(value)});
   const data = await response.json();
-  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Could not complete the request. Check the configuration.");
+  if (!response.ok) throw new Error(typeof data.message === "string" ? data.message : typeof data.detail === "string" ? data.detail : "Could not complete the request. Check the configuration.");
   return data as T;
 }
 export default function Studio() {
@@ -51,7 +52,7 @@ export default function Studio() {
   const field="w-full rounded-lg bg-[#1c1c21] p-3 text-sm";
   const button="rounded-lg bg-[#1c1c21] px-3 py-2 text-sm";
   return <main className="studio-page min-h-0 bg-[#0c0c0e] px-4 pb-4 text-[#f4f3f8] sm:px-8 sm:pb-8" style={{fontFamily:"'Plus Jakarta Sans','Google Sans',sans-serif",fontStyle:"normal"}}>
-    <a href="/">← Chat and Agent</a><h1 className="my-5 text-2xl font-semibold">Make Your Own Assistant</h1>
+    <Link href="/">← Chat and Agent</Link><h1 className="my-5 text-2xl font-semibold">Make Your Own Assistant</h1>
     <fieldset disabled={busy} className="grid gap-4 lg:grid-cols-2">
       <section className="space-y-4 rounded-xl bg-[#141417] p-4">
         <select aria-label="Assistant" className={field} value={id} onChange={e=>{const value=e.target.value;void run(async()=>{const next=value?await api<Definition>("/"+value):initial;select(value);set(next);code(null);showKey("");reply("")})}}>

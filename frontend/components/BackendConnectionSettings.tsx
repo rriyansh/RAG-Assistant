@@ -58,6 +58,6 @@ export function BackendConnectionSettings() {
       </div>
     </form>
     <p role="status" aria-live="polite">Status: {state === "online" ? "Connected" : state === "checking" ? "Checking" : "Offline"}{message ? ` — ${message}` : ""}</p>
-    <p className="text-sm opacity-70">You can also open Reso with <code>?backend=https://your-tunnel.trycloudflare.com</code>. This saves the URL on this device.</p>
+    <p className="text-sm opacity-70">You can also open Reso with <code>?backend=https://your-tunnel.trycloudflare.com</code>. Reso asks you to confirm before saving the URL on this device.</p>
   </section>;
 }

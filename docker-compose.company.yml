@@ -1,0 +1,35 @@
+# Company-only deployment. Terminate HTTPS in front of these loopback ports.
+services:
+  api:
+    build: .
+    environment:
+      RESO_DEPLOYMENT_MODE: company
+      RESO_SUPABASE_URL: ${RESO_SUPABASE_URL:?Set the company identity HTTPS origin}
+      RESO_SUPABASE_ANON_KEY: ${RESO_SUPABASE_ANON_KEY:?Set the public company identity key}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?Set exact allowed web origins}
+      RESO_COMPANY_DATA_DIR: /app/company-data
+      RESO_COMPANY_LLM_BASE_URL: ${RESO_COMPANY_LLM_BASE_URL:?Set an approved model endpoint}
+      RESO_COMPANY_LLM_MODEL: ${RESO_COMPANY_LLM_MODEL:?Set an approved model}
+      RESO_COMPANY_LLM_API_KEY: ${RESO_COMPANY_LLM_API_KEY:-}
+    ports:
+      - "127.0.0.1:${COMPANY_API_PORT:-8000}:8000"
+    volumes:
+      - company_data:/app/company-data
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_COMPANY_ONLY: "true"
+        NEXT_PUBLIC_COMPANY_API_URL: ${NEXT_PUBLIC_COMPANY_API_URL:?Set the public company HTTPS API origin}
+        NEXT_PUBLIC_SUPABASE_URL: ${RESO_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${RESO_SUPABASE_ANON_KEY}
+    ports:
+      - "127.0.0.1:${COMPANY_WEB_PORT:-3000}:80"
+    restart: unless-stopped
+
+volumes:
+  company_data:

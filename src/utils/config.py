@@ -3,7 +3,7 @@ All settings live here. This file reads .env and exposes
 one `get_settings()` function that every other file uses.
 """
 from functools import lru_cache
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     max_tokens: int = Field(default=1024, ge=64, le=32768)
 
     # --- Web search ---
+    reso_brave_search_api_key: SecretStr = SecretStr("")
     web_search_enabled: bool = True
     web_search_max_results: int = Field(default=4, ge=1, le=20)
     web_fallback_threshold: float = Field(default=0.40, ge=0.0, le=1.0)
@@ -64,8 +65,10 @@ class Settings(BaseSettings):
     def validate_runtime(self) -> "Settings":
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
-        providers = {"openai", "groq", "gemini", "openrouter", "ollama", "custom"}
-        if self.llm_provider not in providers:
+        providers = {"openai", "groq", "gemini", "openrouter", "ollama", "custom", "nvidia",
+                     "grok", "xai", "deepseek", "qwen", "kilo", "kilo-gateway", "kilo_gateway",
+                     "anthropic", "mistral"}
+        if self.llm_provider.strip().lower() not in providers:
             raise ValueError(f"LLM_PROVIDER must be one of {sorted(providers)}")
         embeddings = {"openai", "ollama"}
         if self.embedding_provider not in embeddings:

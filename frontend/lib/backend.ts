@@ -1,11 +1,11 @@
 import { cookies, headers as requestHeaders } from "next/headers";
 
 export async function backendFetch(url: string, init: RequestInit = {}) {
-  const session = cookies().get("reso-session")?.value;
+  const session = (await cookies()).get("reso-session")?.value;
   if (!session) return Response.json({ detail: "Reload the workspace to start a session." }, { status: 401 });
   const headers = new Headers(init.headers);
   headers.set("X-Reso-Session", session);
-  headers.set("X-Reso-Mode", requestHeaders().get("x-reso-mode") === "chat" ? "chat" : "agent");
+  headers.set("X-Reso-Mode", (await requestHeaders()).get("x-reso-mode") === "chat" ? "chat" : "agent");
   try {
     const target = new URL(url);
     if (target.hostname === "localhost") target.hostname = "127.0.0.1";

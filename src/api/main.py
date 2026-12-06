@@ -6,6 +6,8 @@ import base64
 import hashlib
 import hmac
 import json
+import re
+import secrets
 import time
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
@@ -19,7 +21,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from src.agent import register_internal_plugins
 from src.agent.connectors import connector_manager
 from src.agent.mcp import mcp_manager
+from src.api.assistant_studio import router as assistant_studio_router
+from src.api.companies import company_router
+from src.api.company_auth import company_mode, validate_deployment
+from src.api.company_middleware import CompanySurface
 from src.api.routes import router
+from src.api.workshop_research import router as workshop_research_router
 from src.utils.config import validate_startup_config
 from src.utils.logger import configure_logging
 from src.utils.workspace import api_mode, session_id
@@ -33,6 +40,14 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    validate_deployment()
+    if company_mode():
+        from src.api.company_store import database
+        with database() as db:
+            db.execute("SELECT 1")
+        # Legacy tools, local corpora and credentials are not part of this deployment.
+        yield
+        return
     configure_logging()
     validate_startup_config()
     logger.info("Initializing RAG Assistant internal tools and service connectors...")
@@ -56,28 +71,40 @@ app = FastAPI(
 
 def _signed_session() -> str:
     settings = validate_startup_config()
-    payload = base64.urlsafe_b64encode(json.dumps({"exp": int(time.time()) + settings.session_ttl_seconds}).encode()).decode().rstrip("=")
+    data = {"exp": int(time.time()) + settings.session_ttl_seconds, "sid": secrets.token_urlsafe(24)}
+    payload = base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
     signature = hmac.new(settings.session_signing_secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
     return f"{payload}.{signature}"
 
 @app.middleware("http")
 async def bind_workspace(request: Request, call_next):
-    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    supplied_id = request.headers.get("X-Request-ID", "")
+    request_id = supplied_id if re.fullmatch(r"[A-Za-z0-9._-]{1,96}", supplied_id) else str(uuid.uuid4())
     request.state.request_id = request_id
+    if company_mode() or request.url.path == "/v1/companies" or request.url.path.startswith("/v1/companies/"):
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
+        return response
     token = request.cookies.get("reso_session", "")
     new_session = ""
     valid = False
-    if "." in token:
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,512}\.[0-9a-f]{64}", token):
         payload, signature = token.rsplit(".", 1)
         settings = validate_startup_config()
         expected = hmac.new(settings.session_signing_secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
         try:
             data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-            valid = hmac.compare_digest(signature, expected) and int(data["exp"]) > time.time()
-        except (ValueError, KeyError, json.JSONDecodeError):
+            valid = (
+                hmac.compare_digest(signature, expected)
+                and type(data["exp"]) is int
+                and data["exp"] > time.time()
+                and isinstance(data["sid"], str)
+                and bool(re.fullmatch(r"[A-Za-z0-9_-]{32}", data["sid"]))
+            )
+        except (ValueError, KeyError, TypeError):
             valid = False
     device_token = request.headers.get("X-Reso-Session", "")
-    if 16 <= len(device_token) <= 128 and all(character.isalnum() or character in "-_" for character in device_token):
+    if re.fullmatch(r"[A-Za-z0-9_-]{16,128}", device_token):
         workspace = hmac.new(validate_startup_config().session_signing_secret.encode(), device_token.encode(), hashlib.sha256).hexdigest()[:32]
     elif valid:
         workspace = hashlib.sha256(token.encode()).hexdigest()[:32]
@@ -109,12 +136,17 @@ async def unhandled_error(request: Request, exc: Exception):
     logger.exception("Unhandled request error request_id=%s", getattr(request.state, "request_id", ""))
     return JSONResponse(status_code=500, content={"code": "internal_error", "message": "Internal server error", "request_id": getattr(request.state, "request_id", "")})
 
+app.add_middleware(CompanySurface)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in __import__("os").getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost,https://localhost,capacitor://localhost").split(",") if origin.strip()],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=not company_mode(),
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"] if company_mode() else ["*"],
+    allow_headers=["Accept", "Authorization", "Content-Type"] if company_mode() else ["*"],
 )
 
 app.include_router(router)
+app.include_router(company_router)
+app.include_router(assistant_studio_router)
+
+app.include_router(workshop_research_router)

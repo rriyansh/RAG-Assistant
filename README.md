@@ -42,6 +42,34 @@ Open the [workspace](http://localhost:3000), complete onboarding, and send a mes
 
 **Docker alternative.** After configuring `.env`, run `docker compose up --build api frontend`. The web app uses port 3000 and the API uses port 8000. Compose mounts the host's `data/` directory into the API container so its files survive container replacement.
 
+## Connect your model
+
+In **Settings → API Keys**, select **Chat** or **Agent**, choose your provider,
+paste its key, and use **Verify & Activate**. A successful test runs a small
+request against the selected model before making it active for that mode.
+The key is stored by the backend, not the Workshop. Connect both modes if you
+want different providers for Chat and Agent.
+
+If verification fails, check the provider message: an invalid key, unavailable
+model, provider rate limit, and an unreachable Reso backend require different
+fixes. Run the web app and API from the same revision, confirm backend health at
+`/health`, and select the correct backend under **Backend Connection**. Do not
+paste keys into Chat or send them to anyone for troubleshooting.
+
+## Private Workshop
+
+Open **Workshop** for an editable design prototype. Make a sketch, adjust the
+fonts, colours, and layout, and export the source and project files. Drafts stay
+in this tab unless you export them. [Workshop and privacy guide](docs/private-workshop.md).
+
+## Company RAG workspace
+
+Deploy a dedicated company API and open **Company workspace** to sign in, create
+a workspace, add documents, manage team access, and ask questions with sources.
+For production configuration and the boundaries of this implementation, see the
+[company deployment guide](docs/company-mode.md). The personal/demo API is not
+for company data.
+
 ## Working with Reso
 
 | Task | Where to go | What happens |

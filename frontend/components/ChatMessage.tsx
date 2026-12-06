@@ -180,7 +180,7 @@ export function ChatMessage({
           message.pendingConsent &&
           message.pendingConsent.length > 0 &&
           message.pendingConsent.map((pending) => (
-            <div key={pending.name} className="w-full">
+            <div key={pending.approval || pending.name} className="w-full">
               <ConsentPrompt
                 pending={pending}
                 assistantName={resolvedAssistantName}
@@ -198,7 +198,8 @@ export function ChatMessage({
         {!isUser && message.sources && message.sources.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pt-1">
             {message.sources.map((src, idx) => {
-              const isWeb = src.source_type === "web" || Boolean(src.url);
+              const link = src.url && /^https?:\/\//i.test(src.url) ? src.url : undefined;
+              const isWeb = src.source_type === "web" || Boolean(link);
               const label =
                 src.doc_name || src.title || (isWeb ? "Web Reference" : "Document");
               return (
@@ -215,11 +216,12 @@ export function ChatMessage({
                   {(src.page || src.page_number) && !isWeb && (
                     <span className="text-[#e6e4f0]/50">p.{src.page || src.page_number}</span>
                   )}
-                  {src.url && (
+                  {link && (
                     <a
-                      href={src.url}
+                      href={link}
                       target="_blank"
                       rel="noopener noreferrer"
+                      aria-label={`Open source: ${label}`}
                       className="text-[#f4f3f8] hover:opacity-80"
                     >
                       <ExternalLink className="h-3 w-3" />

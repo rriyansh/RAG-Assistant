@@ -90,6 +90,7 @@ export interface KeyTestResponse {
 
 export interface ToolCall {
   id: string;
+  approval?: string | null;
   name: string;
   args: Record<string, unknown>;
   result_summary: string;

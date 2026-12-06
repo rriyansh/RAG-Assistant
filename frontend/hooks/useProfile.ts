@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { FontId, UserProfile } from "../lib/types";
-import { DEFAULT_RAG_ASSISTANT_LOGO, LEGACY_ASSISTANT_LOGO } from "../lib/utils";
+import { DEFAULT_RAG_ASSISTANT_LOGO, LEGACY_ASSISTANT_LOGO, resolveBuiltInPortrait } from "../lib/utils";
 
 const PROFILE_STORAGE_KEY = "rag_assistant_user_profile_v4";
 const LEGACY_KEYS = [
@@ -53,10 +53,10 @@ export function useProfile() {
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<UserProfile>;
           if (parsed.assistantLogo !== undefined && savedLogo === undefined) {
-            savedLogo = (parsed.assistantLogo === LEGACY_ASSISTANT_LOGO || parsed.assistantLogo === "/icon.svg") ? DEFAULT_RAG_ASSISTANT_LOGO : parsed.assistantLogo;
+            savedLogo = (parsed.assistantLogo === LEGACY_ASSISTANT_LOGO || parsed.assistantLogo === "/icon.svg") ? DEFAULT_RAG_ASSISTANT_LOGO : resolveBuiltInPortrait(parsed.assistantLogo);
           }
           if (parsed.avatarDataUrl && !savedAvatar) {
-            savedAvatar = parsed.avatarDataUrl;
+            savedAvatar = resolveBuiltInPortrait(parsed.avatarDataUrl);
           }
         }
       }
@@ -69,7 +69,7 @@ export function useProfile() {
           ...parsed,
           assistantName: parsed.assistantName || "Reso Agent",
           font: (parsed.font as FontId) || "dm-sans",
-          avatarDataUrl: parsed.avatarDataUrl || savedAvatar,
+          avatarDataUrl: resolveBuiltInPortrait(parsed.avatarDataUrl) || savedAvatar,
           assistantLogo: savedLogo ?? DEFAULT_RAG_ASSISTANT_LOGO,
         });
       } else if (savedLogo !== undefined || savedAvatar) {
