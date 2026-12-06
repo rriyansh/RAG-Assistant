@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
 from openai import OpenAI
 
 logger = logging.getLogger(__name__)
@@ -90,7 +91,8 @@ class LLMProvider:
         temperature: float = 0.3,
         max_tokens: int = 1024,
         top_p: float = 0.9,
-        timeout: float = 45.0,
+        timeout: float = 22.0,
+        retry_attempts: int = 2,
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url
@@ -98,24 +100,41 @@ class LLMProvider:
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.top_p = top_p
+        self.retry_attempts = retry_attempts
         self.client = OpenAI(
             api_key=api_key or "ollama",
             base_url=base_url,
             timeout=timeout,
+            max_retries=0,
+            http_client=httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False),
         )
 
     def list_models(self) -> list[str]:
         return [item.id for item in self.client.models.list().data if getattr(item, "id", None)]
 
     def _completion(self, **kwargs: Any):
-        for attempt in range(4):
+        model = str(kwargs.get("model") or "").lower()
+        base = getattr(self, "base_url", "")
+        if urlparse(base).hostname == "api.openai.com" and model.startswith(("gpt-5", "o1", "o3", "o4")):
+            if "max_tokens" in kwargs:
+                kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
+            kwargs.pop("temperature", None)
+            kwargs.pop("top_p", None)
+            # First-generation o1 models do not accept the system role.
+            if model.startswith("o1-") and kwargs.get("messages"):
+                kwargs["messages"] = [
+                    {**entry, "role": "developer"} if entry.get("role") == "system" else entry
+                    for entry in kwargs["messages"]
+                ]
+        retries = getattr(self, "retry_attempts", 2)
+        for attempt in range(retries + 1):
             try:
                 return self.client.chat.completions.create(**kwargs)
             except Exception as exc:
                 status = getattr(exc, "status_code", None)
                 if status != 429 and (not isinstance(status, int) or status < 500):
                     raise
-                if attempt == 3:
+                if attempt == retries:
                     raise
                 time.sleep(min(8.0, (2 ** attempt) + random.uniform(0.0, 0.5)))
 

@@ -192,6 +192,7 @@ export async function fetchKeys(mode?: "chat" | "agent"): Promise<KeyListRespons
   return {
     keys: data.keys || {},
     active_provider: data.active_provider || "",
+    hosted_ready: Boolean(data.hosted_ready),
   };
 }
 

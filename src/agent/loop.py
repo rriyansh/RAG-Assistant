@@ -12,7 +12,6 @@ from src.agent.approvals import action_signature, resolve
 from src.llm.style import RESPONSE_STYLE
 from src.agent.registry import ToolRegistry, ToolValidationError, validate_against_schema
 from src.llm.factory import create_llm
-from src.llm.provider import ProviderResponseError
 
 logger = logging.getLogger(__name__)
 
@@ -130,21 +129,12 @@ async def run_agent(
             )
         except Exception as exc:
             if tools_payload and _is_tools_unsupported_error(exc):
-                logger.warning(
-                    "LLM provider does not support tools= (%s). Signaling fallback to direct pipeline.",
-                    exc,
-                )
-                raise ToolNotSupportedError(str(exc)) from exc
-            if isinstance(exc, ProviderResponseError):
-                raise
-            logger.warning("Provider request failed (%s)", type(exc).__name__)
-            return {
-                "answer": "The provider could not complete this request. Check the active key, model, and available quota.",
-                "tool_calls": recorded_tool_calls,
-                "sources": sources,
-                "pending_consent": [],
-                "status": "error",
-            }
+                logger.warning("The selected model does not support tool calls.")
+                raise ToolNotSupportedError("The selected model does not support tool calls.") from exc
+            # The HTTP layer maps provider status to a safe, actionable error.
+            # No provider payload, token, URL, or stack trace is returned or logged.
+            raise
+
 
         if not chat_resp.tool_calls:
             return {

@@ -1,3 +1,4 @@
+from pydantic import SecretStr
 from types import SimpleNamespace
 
 from src.llm import factory
@@ -40,7 +41,7 @@ def test_free_web_search_falls_back_when_metasearch_has_no_results(monkeypatch):
     monkeypatch.setattr(
         web_search,
         "get_settings",
-        lambda: SimpleNamespace(web_search_enabled=True, web_search_max_results=4),
+        lambda: SimpleNamespace(web_search_enabled=True, web_search_max_results=4, reso_brave_search_api_key=SecretStr("")),
     )
     monkeypatch.setattr(web_search, "_search_metasearch", lambda query, limit: [])
     fallback = [web_search.WebResult("Python", "https://example.test", "Free result")]

@@ -195,7 +195,6 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
               </span>
               <h1>{labels.welcome}</h1>
               <p>{labels.help}</p>
-              {mode === "agent" && <small>Use your sources and connected tools.</small>}
             </section>
           ) : (
             <div className="workspace-thread">
@@ -231,7 +230,6 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
             <ChatComposer
               key={mode}
               placeholder={mode === "agent" ? "Ask Reso to work on something…" : "Message Reso Agent…"}
-              subtitle={mode === "agent" ? "Agent mode" : "Chat mode"}
               draft={mode === "agent" ? connectorDraft : undefined}
               onSubmit={handleSend}
               onStop={mode === "chat" ? cancelResponse : undefined}
@@ -239,7 +237,7 @@ export default function ChatWorkspace({initialSettings = false}: {initialSetting
               tools={
                 (mode === "agent" || profile.workspaceShortcut) ? (
                   <button type="button" className="workspace-connect" disabled={isLoading} onClick={() => openSettings(mode === "agent" || profile.actionButton === "connectors")}
-                    title={mode === "agent" ? "Add connector" : "Workspace shortcut"} aria-label={mode === "agent" ? "Add connector" : "Workspace shortcut"}>
+                    title={mode === "agent" ? "Connectors" : "Workspace shortcut"} aria-label={mode === "agent" ? "Connectors" : "Workspace shortcut"}>
                     <Plug size={17} aria-hidden="true" />
                   </button>
                 ) : undefined

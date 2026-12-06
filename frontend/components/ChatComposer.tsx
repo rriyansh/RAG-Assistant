@@ -11,7 +11,6 @@ interface ChatComposerProps {
   placeholder: string;
   draft?: { text: string };
   tools?: ReactNode;
-  subtitle: string;
 }
 
 export default function ChatComposer({
@@ -21,7 +20,6 @@ export default function ChatComposer({
   placeholder,
   draft,
   tools,
-  subtitle,
 }: ChatComposerProps) {
   const inputId = useId();
   const errorId = useId();
@@ -97,7 +95,7 @@ export default function ChatComposer({
       />
       {error && <p id={errorId} className="workspace-composer-error" role="status">{error}</p>}
       <div className="workspace-composer-tools">
-        <div className="workspace-composer-start">{tools}<span className="workspace-composer-subtitle">{subtitle}</span></div>
+        <div className="workspace-composer-start">{tools}</div>
         <div className="workspace-composer-actions">
           <button type="button" aria-label="Enhance prompt" title="Enhance prompt" onClick={() => void improve()} disabled={disabled || enhancing || !value.trim()} aria-busy={enhancing}>
             <WandSparkles size={18} aria-hidden="true" />

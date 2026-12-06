@@ -26,6 +26,7 @@ from src.api.companies import company_router
 from src.api.company_auth import company_mode, validate_deployment
 from src.api.company_middleware import CompanySurface
 from src.api.routes import router
+from src.api.workshop_research import router as workshop_research_router
 from src.utils.config import validate_startup_config
 from src.utils.logger import configure_logging
 from src.utils.workspace import api_mode, session_id
@@ -147,3 +148,5 @@ app.add_middleware(
 app.include_router(router)
 app.include_router(company_router)
 app.include_router(assistant_studio_router)
+
+app.include_router(workshop_research_router)
