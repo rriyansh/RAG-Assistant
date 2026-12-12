@@ -39,16 +39,16 @@ Looking for **how to search your PDFs and cite a page**? Start with [document in
 
 ## Run locally
 
-Use Python 3.11 and Node.js 20, matching the project's container images. From a terminal on macOS or Linux:
+Use Python 3.11 and Node.js 22, matching the main CI workflow. From a terminal on macOS or Linux:
 
 ```bash
 git clone https://github.com/rriyansh/RAG-Assistant.git
 cd RAG-Assistant
-cp .env.example .env
+[ -f .env ] || cp .env.example .env
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-npm --prefix frontend install
+npm --prefix frontend ci
 ```
 
 On Windows, create the environment with `py -3.11 -m venv .venv` and activate it in PowerShell with `.\.venv\Scripts\Activate.ps1`.
@@ -69,7 +69,7 @@ In a second terminal, from the repository root:
 npm --prefix frontend run dev
 ```
 
-Open the [workspace](http://localhost:3000), complete onboarding, and send a message. Check [API health](http://localhost:8000/health) or browse the [interactive API docs](http://localhost:8000/docs) if the frontend cannot reach the backend.
+Open the [workspace](http://localhost:3000) and complete onboarding. Loading the UI does not prove model access: configure and verify a provider before sending a message. If the frontend cannot connect, first check [API health](http://localhost:8000/health), then confirm the backend address under **Settings → Backend Connection**. The [interactive API docs](http://localhost:8000/docs) describe the API routes.
 
 **Docker alternative.** After configuring `.env`, run `docker compose up --build api frontend`. The web app uses port 3000 and the API uses port 8000. Compose mounts the host's `data/` directory into the API container so its files survive container replacement.
 
@@ -141,8 +141,6 @@ Use the same embedding provider and model for indexing and retrieval. If the API
 | Model access | Hosted NVIDIA, user-configured providers, Ollama, and custom OpenAI-compatible endpoints |
 | Deployment | Separate API and frontend containers, with shared application data persisted on the backend |
 
-## Configuration and source guide
-
 ## Capacitor mobile builds
 
 The mobile app wraps the static frontend and needs a trusted, reachable HTTPS
@@ -152,6 +150,8 @@ The **Verify mobile builds** workflow builds an Android debug APK and an iOS
 Simulator app as Actions artifacts. It does not publish to a store or sign a
 physical iPhone build. See the [mobile build and installation guide](docs/mobile-deployment.md)
 for backend setup, local builds, and Apple signing.
+
+## Configuration and source guide
 
 | Setting | Where to set it | Purpose |
 | --- | --- | --- |
@@ -195,6 +195,21 @@ Settings → Account & Security → **Sign out** clears the Supabase session, re
 
 ### Secrets never committed
 Provider API keys (`OPENAI_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, etc.) and `GH_GIST_TOKEN` must be set as runtime environment variables or GitHub/CI secrets. `.env` is ignored by git; only `.env.example` (placeholders only) is committed.
+
+## Contributing and verification
+
+From the repository root, run the core checks used by [CI](.github/workflows/ci.yml):
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pytest tests/
+python -m ruff check src tests scripts
+npm --prefix frontend ci
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
+
+CI also type-checks selected backend entry points and builds the API container. The [mobile build workflow](.github/workflows/build-mobile.yml) and [company rollout checks](.github/workflows/studio-rollout.yml) are separate. None of these checks verifies your live providers, mobile signing, or a company deployment.
 
 ## License
 
