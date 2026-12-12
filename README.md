@@ -145,19 +145,13 @@ Use the same embedding provider and model for indexing and retrieval. If the API
 
 ## Capacitor mobile builds
 
-The mobile workspace is exported as static files from `frontend/` and calls the
-FastAPI service directly. Use `scripts/dev.sh` or `scripts/dev.ps1` to start the
-API with a Cloudflare Quick Tunnel. For changing tunnel URLs across devices,
-configure the optional Gist discovery values in a local, ignored `.env` and set
-`NEXT_PUBLIC_BACKEND_CONFIG_URL` once in Vercel and GitHub Actions. The device
-also accepts a manual URL in Settings → Backend Connection. See
-[docs/mobile-deployment.md](docs/mobile-deployment.md).
+The mobile app wraps the static frontend and needs a trusted, reachable HTTPS
+FastAPI backend. Enter it in **Settings → Backend Connection**.
 
-GitHub Actions builds an Android debug APK and an unsigned iOS IPA on pushes to
-`main`, publishes GitHub Releases, and uploads Capgo OTA bundles when the
-`CAPGO_TOKEN` repository secret is configured. The iOS IPA needs signing before
-installation. Changes to native plugins or permissions require a new native
-build; OTA applies web assets only.
+The **Verify mobile builds** workflow builds an Android debug APK and an iOS
+Simulator app as Actions artifacts. It does not publish to a store or sign a
+physical iPhone build. See the [mobile build and installation guide](docs/mobile-deployment.md)
+for backend setup, local builds, and Apple signing.
 
 | Setting | Where to set it | Purpose |
 | --- | --- | --- |
@@ -192,25 +186,15 @@ To enable either (or both):
 ### Logout
 Settings → Account & Security → **Sign out** clears the Supabase session, removes local conversation history, resets the profile, and re-opens onboarding so the user can sign in again or continue anonymously. No keys or tokens are stored in the client bundle or git.
 
-## Production / OTA / Auth setup
+## Production and authentication setup
 
 ### Build and deploy
 - Frontend: Next.js static export (`output: "export"`) to `frontend/out`. Host on Vercel, Cloudflare Pages/Workers, or any static host.
 - Backend: FastAPI (`src.api.main:app`) behind Uvicorn, on port `PORT` (default `8000`). Persists Chroma indexes and settings under `CHROMA_PERSIST_DIR` (`data/`).
 - Mobile: Capacitor wraps the static web bundle for Android/iOS.
 
-### Capgo OTA
-The `build-mobile` GitHub Actions workflow exports the frontend bundle, builds native Android/iOS binaries, publishes a GitHub Release, and—when the `CAPGO_TOKEN` repository secret is set—uploads the web bundle to Capgo's `production` channel with auto-bump. Existing installed apps receive the web assets on launch; the native binary is unchanged.
-
-- `CAPGO_TOKEN` is never embedded in the client bundle. It is a GitHub Secret used only by CI.
-- When `CAPGO_TOKEN` is missing, OTA upload is skipped with a clear log message; native builds and releases continue.
-- Web-asset-only changes (UI, chat, onboarding, auth UI) ship via OTA without a new native binary.
-- Changes to Capacitor plugins, permissions, app id, or native config require a new native binary build and store update; OTA cannot patch native code.
-
-Register `com.rriyansh.ressoagent` in Capgo and create the default `production` channel before the first upload. See `docs/mobile-deployment.md` for details.
-
 ### Secrets never committed
-Provider API keys (`OPENAI_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, etc.), `GH_GIST_TOKEN`, and `CAPGO_TOKEN` must be set as runtime environment variables or GitHub/CI secrets. `.env` is ignored by git; only `.env.example` (placeholders only) is committed.
+Provider API keys (`OPENAI_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, etc.) and `GH_GIST_TOKEN` must be set as runtime environment variables or GitHub/CI secrets. `.env` is ignored by git; only `.env.example` (placeholders only) is committed.
 
 ## License
 

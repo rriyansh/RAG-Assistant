@@ -4,18 +4,23 @@ const config: CapacitorConfig = {
   appId: "com.rriyansh.ressoagent",
   appName: "Reso Agent",
   webDir: "out",
+  server: {
+    hostname: "localhost",
+    androidScheme: "https",
+    iosScheme: "capacitor",
+    cleartext: false,
+    allowNavigation: [],
+  },
   plugins: {
     Keyboard: {
       resize: "native",
       resizeOnFullScreen: true,
     },
     CapacitorUpdater: {
-      autoUpdate: "onLaunch",
-      keepUrlPathAfterReload: true,
-      appReadyTimeout: 10000,
-      updateUrl: "https://api.capgo.app/updates",
-      statsUrl: "https://api.capgo.app/stats",
-      defaultChannel: "production",
+      autoUpdate: false,
+      // Builds use bundled assets; no automatic update or stats endpoint.
+      updateUrl: "",
+      statsUrl: "",
       allowModifyUrl: false,
     },
   },

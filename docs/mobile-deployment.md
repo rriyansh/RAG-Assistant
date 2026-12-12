@@ -1,106 +1,97 @@
-# Static hosting, mobile releases, and local backend tunnel
+# Build and test Reso Agent on Android or iOS
 
-## Cloudflare Workers static frontend
+Reso Agent packages its static Next.js interface with Capacitor. The app does
+not run Python or the model on the phone. Features such as chat, document
+indexing, and connectors require a reachable FastAPI service.
 
-The root [`wrangler.toml`](../wrangler.toml) builds `frontend/out` and deploys it
-as a static-assets Worker. Deploy from the repository root with:
+## 1. Connect a backend safely
+
+1. Start the API on a machine you control. For testing on your own Mac,
+   `scripts/dev.sh` can start FastAPI and a Cloudflare Quick Tunnel.
+   A tunnel makes the server reachable elsewhere; treat the default personal
+   API as a development service, not an authenticated multi-user deployment.
+   Use a protected HTTPS deployment before sending confidential data.
+2. Configure `CORS_ALLOWED_ORIGINS` on the API with the exact expected
+   frontend origins. Keep `https://localhost` for the Android Capacitor shell
+   and `capacitor://localhost` for iOS; include your HTTPS web frontend if
+   applicable. Do not use a wildcard. Check that a preflight permits
+   `X-Reso-Session` and `X-Reso-Mode` and that `/health` returns JSON reporting
+   `{"status":"ok"}`.
+3. In the app, go to **Settings → Backend Connection** and enter the API's
+   trusted HTTPS URL. The phone's localhost is the phone, not your Mac. Native
+   builds use no localhost fallback or automatic discovery feed. Save a new
+   address manually if an ephemeral tunnel changes.
+4. Keep API keys on the backend. Never put keys, passwords, or access tokens
+   in a public build variable, URL, Gist, or native bundle. The app can send
+   chat, uploaded files, and user-configured keys to the backend you select.
+
+For an optional preconfigured backend in a manual GitHub Actions run, add
+`NEXT_PUBLIC_BACKEND_URL` as a repository **variable**. It must be a trusted
+HTTPS address without credentials, query, or fragment. The address is public
+inside the bundle. PR builds deliberately leave it empty.
+
+## 2. Download artifacts from a successful workflow run
+
+Open **Actions → Verify mobile builds → Run workflow** (requires repository
+workflow access). Open the completed run and download the relevant artifact:
+
+| Artifact | What it is | Where it runs |
+| --- | --- | --- |
+| `reso-agent-android-debug-apk` | `reso-agent-android-debug.apk`, signed with Android's standard development key, and SHA-256 checksum | Android device or Android Emulator; for testing only |
+| `reso-agent-ios-simulator-app` | ZIP of a simulator `App.app` and SHA-256 checksum | Xcode Simulator on macOS; not an iPhone IPA |
+
+The workflow uses locked npm installs, the generated Capacitor Gradle wrapper,
+and mobile checks. It does not publish releases, delete tags, publish to
+stores, or upload OTA updates. New builds use bundled assets; old installed
+builds are not modified.
+
+Android: extract the artifact and install through Android Studio or
+`adb install reso-agent-android-debug.apk`. Android may block sideloading based
+on device policy. Since the CI debug key is not a release identity, a debug
+APK from another run may not update an existing installation without using
+the same key. Do not uninstall an app containing data you need just to bypass
+a signature mismatch.
+
+iOS simulator: unzip the outer artifact and internal app ZIP, boot a compatible
+Xcode simulator, then run `xcrun simctl install booted App.app`.
+For a **real iPhone (including iPhone 16)**, open the generated
+`frontend/ios/App/App.xcworkspace` in Xcode, choose your Apple signing team,
+register/provision the physical device as required, select it as destination
+and run. For TestFlight or App Store distribution, use your enrolled Apple
+Developer team and configured signing in Xcode. Store approval is separate.
+See [Apple device distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices)
+and [Apple distribution preparation](https://developer.apple.com/documentation/xcode/preparing-your-app-for-distribution).
+
+## 3. Build a debug APK locally
+
+Install Node.js 22, JDK 21 and the Android SDK in Android Studio. Configure
+`ANDROID_HOME` and install platform 35 and build-tools 35.0.0. From the repo
+root, on a new checkout:
 
 ```sh
-npx wrangler deploy
+cd frontend
+npm ci
+node scripts/check-mobile-backend.mjs
+npm run build
+npx --no-install cap add android
+npx --no-install capacitor-assets generate --android --iconBackgroundColor '#29263a' --splashBackgroundColor '#29263a'
+npx --no-install cap sync android
+cd android
+./gradlew assembleDebug
 ```
 
-In Cloudflare Workers Builds settings, set the install command to
-`npm --prefix frontend install` and the build/deploy command to
-`npx wrangler deploy`; leave the dashboard output directory empty. This overrides
-root `requirements.txt` detection, and Wrangler runs the frontend build from the
-config's `build.command`. This deployment does not install or start Python.
+The APK is at `app/build/outputs/apk/debug/app-debug.apk`. If `android/` was
+already generated, skip `cap add android`. For iOS, generate it with
+`npx --no-install cap add ios` on a Mac with Xcode and CocoaPods, create native
+icons with `npx --no-install capacitor-assets generate --ios`, then run
+`npx --no-install cap sync ios`.
 
-## Vercel static frontend
+## Static web hosting remains separate
 
-The root [`vercel.json`](../vercel.json) runs npm only under `frontend/` and
-publishes `frontend/out`. In the Vercel project settings, leave Root Directory at
-the repository root and do not override its install/build/output commands.
-
-Set these build configuration values in Vercel and in GitHub repository
-**Settings → Secrets and variables → Actions → Secrets**:
-
-- `NEXT_PUBLIC_BACKEND_CONFIG_URL`: the stable raw URL of a public Gist named
-  `reso-backend.json` (recommended for changing Quick Tunnel URLs).
-- `NEXT_PUBLIC_BACKEND_URL`: optional fixed HTTPS backend URL. Leave empty when
-  using auto-sync.
-
-These values are embedded in the public frontend bundle and are not confidential;
-GitHub Secrets are used here only to centralize workflow configuration. Never put
-a token or API key in either URL.
-
-## Start the backend and a free Quick Tunnel
-
-Install `cloudflared`, install the Python and frontend dependencies, then run
-`scripts/dev.sh` (macOS/Linux/Git Bash) or `scripts/dev.ps1` (PowerShell). The
-script starts FastAPI, starts `cloudflared tunnel --url
-http://localhost:8000`, waits for `/health`, prints the ephemeral
-`*.trycloudflare.com` URL, publishes it to the optional Gist, and starts the web
-UI. Set `PORT` to override the local backend port (default `8000`). Quick Tunnel
-URLs change between runs.
-
-For automatic discovery across devices and deployments, create a **public
-Gist** with an empty `reso-backend.json` file and create a GitHub token with Gist
-write access. Put these local-only values in the root `.env`:
-
-```dotenv
-GH_GIST_ID=your_gist_id
-GH_GIST_TOKEN=your_gist_write_token
-NEXT_PUBLIC_BACKEND_CONFIG_URL=https://gist.githubusercontent.com/OWNER/GIST_ID/raw/reso-backend.json
-```
-
-Copy the Gist's stable raw URL into Vercel's and GitHub's
-`NEXT_PUBLIC_BACKEND_CONFIG_URL` variable. The local dev scripts use the token
-only to update the Gist. The Gist contains only the current public tunnel URL;
-it must never contain credentials. `.env` and the local SQLite database are
-ignored by Git.
-
-The mobile app checks the configured discovery URL in the background, stores
-the current backend URL on-device, and probes `/health`. You can override it for
-one device from **Settings → Backend Connection** or by opening the app with
-`?backend=https://your-name.trycloudflare.com`. Clearing the override returns
-that device to auto-sync. The bundled UI stays available when the backend is
-offline; API features resume when it responds.
-
-## App branding and OTA
-
-`frontend/assets/icon.png`, `frontend/assets/splash.png`, PWA icons, and the
-in-app logo use the selected Dino image. The build workflow uses
-`@capacitor/assets` to create all Android densities/adaptive icons and the iOS
-AppIcon set. The Capacitor app name is **Reso Agent**.
-
-The `build-mobile` workflow uploads the static bundle to Capgo on every push to
-`main` when the `CAPGO_TOKEN` Actions secret is set. Without it, OTA is skipped
-and native builds/releases continue. The updater checks on app launch; Capgo
-updates web assets, while native plugin/configuration changes still require a
-new binary. Register `com.rriyansh.ressoagent` in Capgo once and create/set the
-default `production` channel before the first upload; the CI upload version is
-automatically incremented for every run.
-
-For a local development setup, keep API provider keys and `GH_GIST_TOKEN` in the
-ignored root `.env`. For cloud hosting, configure provider keys as runtime
-environment variables on the backend host (for example `OPENAI_API_KEY`,
-`NVIDIA_API_KEY`, and `LLM_PROVIDER`). Do not put backend provider keys into the
-frontend build or mobile bundle. New device sessions use the configured hosted
-provider unless the user chooses a provider in Settings.
-
-The API container listens on `0.0.0.0:$PORT` (`8000` by default), exposes
-`/health`, and persists `data/` through the Compose bind mount. Railway/Render
-must provide a persistent volume mounted at `/app/data` if local vector indexes
-and settings need to survive restarts. The static frontend container is served
-by Nginx and does not start Python. Set `CORS_ALLOW_ORIGINS` for custom frontend
-domains; Vercel, Cloudflare Pages/Workers, and Quick Tunnel origins are included
-in the default allowlist pattern.
-
-Release assets are published at:
-
-- `https://github.com/rriyansh/RAG-Assistant/releases/latest/download/resso-agent-android.apk`
-- `https://github.com/rriyansh/RAG-Assistant/releases/latest/download/resso-agent-ios-unsigned.ipa`
-
-The iOS IPA is unsigned and must be signed by an iOS sideloading tool before it
-can be installed. Free personal provisioning expires and must be renewed
-periodically.
+See `wrangler.toml` and `vercel.json` for the static bundle deployment. These
+builds do not start the API. Existing web-only backend discovery can use a
+public Gist URL via `NEXT_PUBLIC_BACKEND_CONFIG_URL`. A Gist can reroute web
+traffic if edited, so enable it only if you control it. The Gist must contain
+only the backend URL, never credentials. A Gist write token belongs in the
+local ignored `.env` or other protected secret storage. The native app
+does not read that discovery feed.
