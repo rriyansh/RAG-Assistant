@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import json
 import sys
 
 MAX_BYTES = 2_000_000
@@ -30,13 +31,15 @@ def main() -> None:
     pdf = PdfReader(io.BytesIO(source))
     if pdf.is_encrypted or len(pdf.pages) > MAX_PAGES:
         raise ValueError("Encrypted or oversized PDF")
-    text = io.StringIO()
+    pages: list[str] = []
+    total = 0
     for page in pdf.pages:
         content = page.extract_text() or ""
-        if text.tell() + len(content) + 1 > MAX_TEXT:
+        total += len(content) + 1
+        if total > MAX_TEXT:
             raise ValueError("Extracted text exceeds limit")
-        text.write(content + "\n")
-    sys.stdout.buffer.write(text.getvalue().encode("utf-8"))
+        pages.append(content)
+    sys.stdout.buffer.write(json.dumps(pages, ensure_ascii=False).encode("utf-8"))
 
 
 if __name__ == "__main__":

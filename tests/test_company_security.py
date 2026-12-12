@@ -226,6 +226,7 @@ def test_company_pdf_upload_and_grounded_query(company_client):
     response = client.post(company + "/ask", headers=auth("alpha"), json={"question": "vacation policy"})
     assert response.status_code == 200, response.text
     assert response.json()["sources"][0]["title"] == "employee-guide.pdf"
+    assert response.json()["sources"][0]["page"] == 1
 
 
 def test_revocation_during_model_call_prevents_answer_delivery(company_client, monkeypatch):
@@ -244,3 +245,72 @@ def test_revocation_during_model_call_prevents_answer_delivery(company_client, m
     answer = client.post(path + "/ask", headers=auth("member"), json={"question": "travel allowance"})
     assert answer.status_code == 404
     assert "Private answer" not in answer.text
+
+
+def test_company_pasted_source_is_never_fetched_and_json_is_validated(company_client):
+    client, requests, _ = company_client
+    first, _ = create(client, "alpha", "Sources")
+    second, _ = create(client, "beta", "Separate")
+    reference = "https://docs.example.test/handbook"
+    payload = {"title": "Release notes", "text": "The ostrich release launches on Tuesday.", "source_url": reference}
+    added = client.post(first + "/sources/text", headers=auth("alpha"), json=payload)
+    assert added.status_code == 201, added.text
+    assert added.json()["source_url"] == reference
+    assert client.get(first + "/documents", headers=auth("alpha")).json()["documents"][0]["source_url"] == reference
+    assert client.post(second + "/sources/text", headers=auth("alpha"), json=payload).status_code == 404
+    unsafe = dict(payload, source_url="file:///etc/passwd")
+    assert client.post(first + "/sources/text", headers=auth("alpha"), json=unsafe).status_code == 422
+    assert upload(client, first, "alpha", "bad.json", b'{"quota":NaN}').status_code == 422
+    assert upload(client, first, "alpha", "config.json", b'{"quota":480}').status_code == 201
+    answer = client.post(first + "/ask", headers=auth("alpha"), json={"question": "ostrich release"})
+    assert answer.json()["sources"][0]["source_url"] == reference
+    assert not any(str(req.url).startswith("https://docs.example.test") for req in requests)
+
+
+def test_workspace_keys_only_answer_in_their_own_workspace(company_client):
+    client, calls, tmp_path = company_client
+    first, _ = create(client, "alpha", "First")
+    second, _ = create(client, "beta", "Second")
+    assert upload(client, first, "alpha", "policy.txt", b"Moonflower seasonal plan").status_code == 201
+    assert upload(client, second, "beta", "rules.txt", b"Coriander classified plan").status_code == 201
+    issued = client.post(first + "/api-keys", headers=auth("alpha"), json={"name": "Server integration"})
+    assert issued.status_code == 201, issued.text
+    token = issued.json()["key"]
+    key_id = issued.json()["id"]
+    keys = client.get(first + "/api-keys", headers=auth("alpha")).json()["keys"]
+    assert keys[0]["id"] == key_id and keys[0]["name"] == "Server integration"
+    assert "key" not in keys[0] and "secret_hash" not in keys[0]
+    assert token.encode() not in (tmp_path / "company" / "companies.sqlite3").read_bytes()
+    header = {"Authorization": f"Bearer {token}"}
+    answer = client.post(first + "/external/ask", headers=header, json={"question": "moonflower"})
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["sources"][0]["title"] == "policy.txt"
+    assert answer.headers["cache-control"] == "no-store"
+    assert client.post(second + "/external/ask", headers=header, json={"question": "coriander"}).status_code == 401
+    assert client.get(first + "/documents", headers=header).status_code == 401
+    assert client.post(first + "/external/ask", headers=auth("alpha"), json={"question": "moonflower"}).status_code == 401
+    assert sum(urlsplit(str(call.url)).hostname == "approved-model.example" for call in calls) == 1
+    assert client.delete(first + "/api-keys/" + key_id, headers=auth("beta")).status_code == 404
+    assert client.delete(first + "/api-keys/" + key_id, headers=auth("alpha")).status_code == 200
+    assert client.post(first + "/external/ask", headers=header, json={"question": "moonflower"}).status_code == 401
+
+
+def test_company_stream_rechecks_deletions_before_delivering_content(company_client, monkeypatch):
+    from src.api import companies, company_store
+
+    client, _, _ = company_client
+    path, cid = create(client, "alpha", "Stream")
+    assert client.post(path + "/members", headers=auth("alpha"), json={"subject": MEMBER}).status_code == 201
+    assert upload(client, path, "alpha", "guide.md", b"Employee relocation reimbursements.").status_code == 201
+    ok = client.post(path + "/ask/stream", headers=auth("alpha"), json={"question": "relocation"})
+    assert ok.status_code == 200 and ok.headers["content-type"].startswith("text/event-stream")
+    assert "event: status" in ok.text and "event: done" in ok.text and "Grounded result [1]" in ok.text
+
+    async def revoked(*_args):
+        company_store.remove_member(cid, ALPHA, MEMBER)
+        return "Should remain private [1]"
+
+    monkeypatch.setattr(companies, "_generate", revoked)
+    refused = client.post(path + "/ask/stream", headers=auth("member"), json={"question": "relocation"})
+    assert "event: error" in refused.text and '"status": 404' in refused.text
+    assert "event: done" not in refused.text and "Should remain private" not in refused.text

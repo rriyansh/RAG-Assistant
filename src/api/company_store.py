@@ -1,11 +1,14 @@
 """Single-node company storage with server-side membership and bounded corpora."""
 from __future__ import annotations
 
+import hashlib
 import heapq
 import os
 import re
+import secrets
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -31,7 +34,22 @@ CREATE TABLE IF NOT EXISTS company_chunks (
     position INTEGER NOT NULL, body TEXT NOT NULL,
     PRIMARY KEY (document_id, position)
 );
+CREATE TABLE IF NOT EXISTS company_document_sources (
+    document_id TEXT PRIMARY KEY REFERENCES company_documents(id) ON DELETE CASCADE,
+    source_url TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS company_chunk_pages (
+    document_id TEXT NOT NULL, position INTEGER NOT NULL, page INTEGER NOT NULL CHECK (page > 0),
+    PRIMARY KEY (document_id, position),
+    FOREIGN KEY (document_id, position) REFERENCES company_chunks(document_id, position) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS company_api_keys (
+    id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, secret_hash TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS company_keys_tenant ON company_api_keys(company_id);
 """
+MAX_API_KEYS = 8
 MAX_COMPANIES_PER_ACCOUNT = 10
 MAX_MEMBERS = 50
 MAX_DOCUMENTS = 64
@@ -153,13 +171,18 @@ def list_documents(company_id: str, subject: str) -> list[dict]:
     cid = _company_id(company_id)
     with database() as db:
         _membership(db, cid, subject)
-        return [dict(row) for row in db.execute(
-            "SELECT id, title, size_bytes, chunk_count FROM company_documents WHERE company_id = ? ORDER BY title, id",
+        return [{key: value for key, value in dict(row).items() if value is not None} for row in db.execute(
+            """SELECT d.id, d.title, d.size_bytes, d.chunk_count, s.source_url FROM company_documents d
+                LEFT JOIN company_document_sources s ON s.document_id = d.id
+                WHERE d.company_id = ? ORDER BY d.title, d.id""",
             (cid,),
         )]
 
 
-def add_document(company_id: str, subject: str, title: str, size_bytes: int, chunks: list[str]) -> dict:
+def add_document(
+    company_id: str, subject: str, title: str, size_bytes: int, chunks: list[tuple[str, int | None]],
+    *, source_url: str | None = None,
+) -> dict:
     cid = _company_id(company_id)
     with database(write=True) as db:
         _membership(db, cid, subject, owner_only=True)
@@ -170,8 +193,14 @@ def add_document(company_id: str, subject: str, title: str, size_bytes: int, chu
             raise HTTPException(409, "Company document storage limit reached")
         did = str(uuid4())
         db.execute("INSERT INTO company_documents VALUES (?, ?, ?, ?, ?)", (did, cid, title, size_bytes, len(chunks)))
-        db.executemany("INSERT INTO company_chunks VALUES (?, ?, ?)", ((did, i, text) for i, text in enumerate(chunks)))
-        return {"id": did, "title": title, "size_bytes": size_bytes, "chunk_count": len(chunks)}
+        db.executemany("INSERT INTO company_chunks VALUES (?, ?, ?)", ((did, i, text) for i, (text, _) in enumerate(chunks)))
+        db.executemany("INSERT INTO company_chunk_pages VALUES (?, ?, ?)",
+                       ((did, i, page) for i, (_, page) in enumerate(chunks) if page is not None))
+        result = {"id": did, "title": title, "size_bytes": size_bytes, "chunk_count": len(chunks)}
+        if source_url is not None:
+            db.execute("INSERT INTO company_document_sources VALUES (?, ?)", (did, source_url))
+            result["source_url"] = source_url
+        return result
 
 
 def remove_document(company_id: str, subject: str, document_id: str) -> None:
@@ -188,19 +217,24 @@ def remove_document(company_id: str, subject: str, document_id: str) -> None:
 _STOP_WORDS = set("a an and are as at be by can could did do does for from had has have how i in is it its me my of on or our should tell than that the their them they this to us was were what when where which who why will with would you your".split())
 
 
-def retrieve(company_id: str, subject: str, question: str) -> list[dict]:
+def retrieve(company_id: str, subject: str, question: str, *, secret_hash: str | None = None) -> list[dict]:
     cid = _company_id(company_id)
     # Use tenant-local keyword scoring only. No global corpus statistics or shared query cache.
     words = list(dict.fromkeys(
         w for w in re.findall(r"[^\W_]+", question.casefold()) if len(w) >= 2 and w not in _STOP_WORDS
     ))[:16]
     with database() as db:
-        _membership(db, cid, subject)
+        if secret_hash is not None:
+            _authorize_key(db, cid, secret_hash)
+        else:
+            _membership(db, cid, subject)
         if not words:
             return []
         rows = db.execute(
-            """SELECT d.id AS document_id, d.title, c.position, c.body AS text
+            """SELECT d.id AS document_id, d.title, c.position, c.body AS text, p.page, s.source_url
                FROM company_documents d JOIN company_chunks c ON d.id = c.document_id
+               LEFT JOIN company_chunk_pages p ON p.document_id = c.document_id AND p.position = c.position
+               LEFT JOIN company_document_sources s ON s.document_id = d.id
                WHERE d.company_id = ?""", (cid,)
         )
         def scored():
@@ -212,3 +246,47 @@ def retrieve(company_id: str, subject: str, question: str) -> list[dict]:
                     yield score, row
         best = heapq.nsmallest(6, scored(), key=lambda item: (-item[0], item[1]["document_id"], item[1]["position"]))
         return [dict(row) for _, row in best]
+
+
+def create_api_key(company_id: str, subject: str, name: str) -> dict:
+    cid = _company_id(company_id)
+    with database(write=True) as db:
+        _membership(db, cid, subject, owner_only=True)
+        count = db.execute("SELECT count(*) FROM company_api_keys WHERE company_id = ?", (cid,)).fetchone()[0]
+        if count >= MAX_API_KEYS:
+            raise HTTPException(409, "Workspace API key limit reached")
+        token = "reso_wk_" + secrets.token_urlsafe(32)
+        kid = str(uuid4())
+        created_at = datetime.now(timezone.utc).isoformat()
+        db.execute("INSERT INTO company_api_keys VALUES (?, ?, ?, ?, ?)",
+                   (kid, cid, name, hashlib.sha256(token.encode("ascii")).hexdigest(), created_at))
+        return {"id": kid, "name": name, "created_at": created_at, "key": token}
+
+
+def list_api_keys(company_id: str, subject: str) -> list[dict]:
+    cid = _company_id(company_id)
+    with database() as db:
+        _membership(db, cid, subject, owner_only=True)
+        return [dict(row) for row in db.execute(
+            "SELECT id, name, created_at FROM company_api_keys WHERE company_id = ? ORDER BY created_at DESC, id", (cid,)
+        )]
+
+
+def revoke_api_key(company_id: str, subject: str, key_id: str) -> None:
+    cid = _company_id(company_id)
+    with database(write=True) as db:
+        _membership(db, cid, subject, owner_only=True)
+        cursor = db.execute("DELETE FROM company_api_keys WHERE company_id = ? AND id = ?", (cid, key_id))
+        if not cursor.rowcount:
+            raise HTTPException(404, "API key not found")
+
+
+def _authorize_key(db, company_id: str, secret_hash: str) -> None:
+    if not db.execute("SELECT 1 FROM company_api_keys WHERE company_id = ? AND secret_hash = ?",
+                      (company_id, secret_hash)).fetchone():
+        raise HTTPException(401, "Invalid workspace API key", headers={"WWW-Authenticate": "Bearer"})
+
+
+def require_api_key(company_id: str, secret_hash: str) -> None:
+    with database() as db:
+        _authorize_key(db, _company_id(company_id), secret_hash)

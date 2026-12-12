@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 
-from src.api.companies import MAX_BODY, require_account
+from src.api.companies import MAX_BODY, external_company_id, require_account, require_workspace_key
 from src.api.company_auth import company_mode
 
 
@@ -44,14 +44,18 @@ class CompanySurface:
             headers = Headers(scope=scope)
             request = Request(scope)
             try:
-                request.state.company_subject = await require_account(request)
+                workspace_id = external_company_id(path, scope["method"])
+                if workspace_id is None:
+                    request.state.company_subject = await require_account(request)
+                else:
+                    request.state.company_key_hash = await require_workspace_key(request, workspace_id)
             except HTTPException as exc:
                 return await reject(exc.status_code, str(exc.detail), exc.headers)
             if scope["method"] in {"POST", "PUT", "PATCH"}:
                 # Cap actual ASGI bytes as well as Content-Length so chunked requests
                 # cannot make the multipart parser spool an unbounded upload.
-                upload = scope["method"] == "POST" and path.rstrip("/").endswith("/documents")
-                limit = MAX_BODY if upload else 24_000
+                document_input = path.rstrip("/").endswith(("/documents", "/sources/text"))
+                limit = MAX_BODY if scope["method"] == "POST" and document_input else 24_000
                 stated = headers.get("content-length")
                 if stated and (not stated.isascii() or not stated.isdecimal() or len(stated) > 12):
                     return await reject(400, "Invalid Content-Length")
