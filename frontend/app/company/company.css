@@ -327,3 +327,12 @@ html[data-theme="light"] .co-page {
 @media (prefers-reduced-transparency: reduce) {
   .co-panel, .co-mast { background: var(--co-panel); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+
+.co-brand-swatch {
+  display: inline-block;
+  width: .8rem;
+  height: .8rem;
+  flex: 0 0 .8rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px currentColor;
+}

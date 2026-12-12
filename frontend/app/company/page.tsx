@@ -76,6 +76,17 @@ function AccountForm() {
 function GroundedAnswer({ answer }: { answer: CompanyAnswer }) {
   const citationGroup = useId();
   const sources = answer.sources;
+  const citationNumber = (index: number) => {
+    const explicit = sources[index]?.citation;
+    return typeof explicit === "number" && Number.isInteger(explicit) && explicit > 0 ? explicit : index + 1;
+  };
+  function sourceLink(value: unknown) {
+    if (typeof value !== "string") return undefined;
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "https:" && !parsed.username && !parsed.password ? parsed.href : undefined;
+    } catch { return undefined; }
+  }
   return <article className="co-answer" aria-labelledby={citationGroup + "-heading"}>
     <div className="co-answer-title">
       <span className="co-tile"><Check size={17} aria-hidden /></span>
@@ -84,28 +95,31 @@ function GroundedAnswer({ answer }: { answer: CompanyAnswer }) {
     <p className="co-answer-copy">{answer.answer.split(/(\[\d{1,3}\])/).map((part, index) => {
       const match = /^\[(\d{1,3})\]$/.exec(part);
       const sourceIndex = match ? Number(match[1]) : 0;
-      return sourceIndex > 0 && sourceIndex <= sources.length
+      return sourceIndex > 0 && sources.some((_, j) => citationNumber(j) === sourceIndex)
         ? <a key={index} className="co-cite" href={`#${citationGroup}-${sourceIndex}`} aria-label={`View source ${sourceIndex}`}>{part}</a>
         : part;
     })}</p>
     {sources.length > 0 && <section aria-label="Retrieved source passages" className="co-citations">
       <h4>Retrieved sources <span>{sources.length}</span></h4>
-      <ol>{sources.map((source, index) => (
-        <li key={`${source.document_id}-${source.chunk}-${index}`} id={`${citationGroup}-${index + 1}`} tabIndex={-1}>
-          <span className="co-source-number" aria-hidden>{index + 1}</span>
+      <ol>{sources.map((source, index) => {
+        const reference = sourceLink(source.source_url);
+        return <li key={`${source.document_id}-${source.chunk}-${index}`} id={`${citationGroup}-${citationNumber(index)}`} tabIndex={-1}>
+          <span className="co-source-number" aria-hidden>{citationNumber(index)}</span>
           <div>
             <span className="co-source-title">{source.title}</span>
             <small>{typeof source.page === "number" && source.page > 0 ? `Page ${source.page} · ` : ""}Passage {source.chunk}</small>
             {source.snippet && <details><summary>Read matching excerpt</summary><p>{source.snippet}</p></details>}
+            {reference && <a className="co-text" href={reference} target="_blank" rel="noopener noreferrer">Open source URL</a>}
           </div>
-        </li>
-      ))}</ol>
+        </li>;
+      })}</ol>
     </section>}
   </article>;
 }
 
 function CompanySpace({ company, me, onRemoved }: { company: Company; me: string; onRemoved: () => void }) {
   const [docs, setDocs] = useState<Doc[]>([]);
+  const [accent, setAccent] = useState<string>();
   const [members, setMembers] = useState<Member[]>([]);
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<CompanyAnswer>();
@@ -127,6 +141,10 @@ function CompanySpace({ company, me, onRemoved }: { company: Company; me: string
   useEffect(() => {
     const signal = new AbortController();
     requests.current = signal;
+    setAccent(undefined);
+    void companyRequest<{ accent?: string | null }>(path + "/settings", { signal: signal.signal }).then(profile => {
+      if (!signal.signal.aborted && typeof profile.accent === "string" && /^#[a-f0-9]{6}$/i.test(profile.accent)) setAccent(profile.accent);
+    }).catch(() => { /* Older company servers do not have this optional profile. */ });
     Promise.all([
       companyRequest<{documents: Doc[]} | Doc[]>(path + "/documents", { signal: signal.signal }),
       owner ? companyRequest<{members: Member[]} | Member[]>(path + "/members", { signal: signal.signal }) : Promise.resolve([] as Member[]),
@@ -163,8 +181,9 @@ function CompanySpace({ company, me, onRemoved }: { company: Company; me: string
       <header className="co-workspace-heading">
         <div><span className="co-eyebrow"><Building2 size={15} aria-hidden /> Company workspace</span><h2>{company.name}</h2></div>
         <div className="co-workspace-meta">
+          {accent && <span className="co-brand-swatch" style={{ backgroundColor: accent }} title="Workspace accent" aria-hidden />}
           <span className="co-chip">{owner ? "Owner" : "Member"}</span>
-          {owner && <Link className="co-secondary" href={{ pathname: "/company/deploy/", query: { workspace: company.id } }}>
+          {owner && <Link className="co-secondary" href={{ pathname: "/company/deploy", query: { workspace: company.id } }}>
             <Terminal size={16} aria-hidden /> Deploy / API access
           </Link>}
         </div>
@@ -226,7 +245,7 @@ function CompanySpace({ company, me, onRemoved }: { company: Company; me: string
             <p>Only add material your company permits you to process with its configured model provider.</p>
             {owner && <label className="co-upload">
               <Upload size={17} aria-hidden /> Add a document
-              <input type="file" accept=".pdf,.txt,.md,.csv,.json" disabled={!!busy || loading}
+              <input type="file" accept=".pdf,.docx,.txt,.md,.markdown,.csv,.json" disabled={!!busy || loading}
                 onChange={event => {
                   const file = event.currentTarget.files?.item(0);
                   event.currentTarget.value = "";

@@ -86,6 +86,7 @@ export interface CompanyCitation {
   chunk: number | string;
   page?: number | null;
   snippet?: string | null;
+  citation?: number | null;
   source_url?: string | null;
 }
 
