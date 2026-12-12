@@ -75,7 +75,11 @@ jobs:
           npx --no-install cap add android
           npx --no-install capacitor-assets generate --android --iconBackgroundColor '#29263a' --splashBackgroundColor '#29263a'
           npx --no-install cap sync android
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]; then
+            sdkmanager_path="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+            test -x "$sdkmanager_path"
+            "$sdkmanager_path" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
           cd android
           ./gradlew --no-daemon --console=plain assembleDebug
       - name: Verify APK signature and check application ID
