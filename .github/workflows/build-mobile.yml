@@ -36,8 +36,8 @@ jobs:
           NEXT_PUBLIC_BACKEND_CONFIG_URL: ''
         run: |
           node scripts/check-mobile-backend.mjs
-          node --experimental-strip-types --test scripts/mobile-backend.test.mjs
           npm ci
+          node --experimental-strip-types --test scripts/mobile-backend.test.mjs
           npm run build
           test -s out/index.html
       - uses: actions/upload-artifact@v4
