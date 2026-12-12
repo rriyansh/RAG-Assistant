@@ -1,10 +1,19 @@
-# Reso Agent
+# Reso Agent: PDF Question Answering With Citations
 
-Find answers in your documents, write code, and work with your connected apps in one conversation.
+Reso Agent is a retrieval-augmented generation (RAG) workspace for asking questions about PDFs and opening the source page behind an answer. It pairs a Next.js interface with a Python FastAPI backend, Chroma search, optional local Ollama embeddings, and separately configured chat and tool-enabled modes.
 
 ![Reso Agent preview with the workspace logo on a soft black and lavender gradient](frontend/public/reso-preview.jpg)
 
 Reso Agent pairs a Next.js chat workspace with a Python API. Use **Chat** to talk to your chosen model, or switch to **Agent** when a task needs a tool. For example, you can ask for a summary of an indexed PDF, open the cited page to check the answer, then ask the agent to prepare a GitHub change.
+
+## What can you use Reso Agent for?
+
+- **Ask questions across multiple PDFs with source citations.** Index policy manuals, documentation or reference material. Ask a natural-language question and check the cited page before relying on the answer.
+- **Set up a RAG workspace for a team.** The separate company-mode deployment checks workspace membership before looking up shared source material. See the [company RAG setup guide](docs/company-mode.md); the personal/demo API is not for company documents.
+- **Run document embeddings locally with Ollama.** With the Ollama embedding provider configured, indexing and retrieval use the same local embedding model. The separate chat provider can still be hosted, so local embeddings alone do not make every model request local.
+- **Connect MCP tools to a chat workspace.** Configure remote MCP servers under Settings to discover tools in Agent mode. Tool execution remains subject to Reso’s consent step.
+
+Looking for **how to search your PDFs and cite a page**? Start with [document ingestion and example questions](#ask-questions-about-your-documents).
 
 ## Run locally
 
