@@ -1,0 +1,86 @@
+/* Company surfaces only. Glass belongs to controls/navigation; reading panels are solid. */
+:is(.co-page,.company-deploy) {
+  --co-bg: #101119;
+  --co-panel: #202837;
+  --co-border: #d3ddff36;
+  --co-control: #788bb1;
+  --co-text: #f5f7ff;
+  --co-muted: #bbc9df;
+  --co-accent: #cde2ff;
+  --co-ink: #14233c;
+  --co-primary-hover: #e6f0ff;
+  --co-inner: #151b29;
+  --co-raised: #344968;
+  --co-tile: #2b3a51;
+  --co-focus: #d6e6ff;
+  --co-danger: #ffc4d1;
+  --co-highlight: #dfe8ff28;
+  --co-shadow: #080b1666;
+  --co-glass: linear-gradient(145deg, #333f56ec, #202b3ee8 67%, #2d3650ed);
+  --co-ambient: radial-gradient(ellipse at 22% -18%, #2b385d 0%, #12182700 63%),
+                radial-gradient(ellipse at 95% 33%, #3a2856 0%, #171b2d00 46%);
+  --co-feedback: 150ms;
+  --co-enter: 320ms;
+  --co-ease: cubic-bezier(.2,.75,.28,1);
+  box-sizing: border-box;
+  height: 100dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--co-text);
+  background: var(--co-ambient), var(--co-bg);
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Google Sans Flex", system-ui, sans-serif;
+}
+html[data-theme="light"] :is(.co-page,.company-deploy) {
+  --co-bg: #edf0f7;
+  --co-panel: #f9fbff;
+  --co-border: #40567a3b;
+  --co-control: #6a7fa4;
+  --co-text: #19263c;
+  --co-muted: #465873;
+  --co-accent: #254a92;
+  --co-ink: #fff;
+  --co-primary-hover: #183973;
+  --co-inner: #f1f5fc;
+  --co-raised: #e1eafb;
+  --co-tile: #e2ebfa;
+  --co-focus: #264c99;
+  --co-danger: #862e46;
+  --co-highlight: #fff;
+  --co-shadow: #434f7d1c;
+  --co-glass: linear-gradient(145deg,#fffffff6,#eef4ffe9 67%,#f4efffe9);
+  --co-ambient: radial-gradient(ellipse at 16% -12%, #d7e4fa, transparent 60%),
+                radial-gradient(ellipse at 88% 34%, #e6dcf7, transparent 51%);
+  color-scheme: light;
+}
+:is(.co-page,.company-deploy) :is(h1,h2,h3,h4) { font-family: inherit; }
+:is(.co-page,.company-deploy) :is(button,a,input,textarea,select,summary):focus-visible {
+  outline: 2px solid var(--co-focus);
+  outline-offset: 3px;
+}
+:is(.co-page,.company-deploy) :is(input,textarea)::placeholder {
+  color: var(--co-muted);
+  opacity: 1;
+}
+@keyframes co-content-enter {
+  from { opacity: 0; transform: translateY(.4rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.co-page,.company-deploy) :is(.co-primary,.co-secondary,.co-icon,.cd-button,.cd-back) {
+    transition: transform var(--co-feedback) var(--co-ease);
+  }
+  :is(.co-page,.company-deploy) :is(.co-primary,.co-secondary,.co-icon,.cd-button,.cd-back):active:not(:disabled) {
+    transform: scale(.98);
+  }
+  :is(.co-workspace,.co-answer,.cd-ready,.cd-secret) {
+    animation: co-content-enter var(--co-enter) var(--co-ease) both;
+  }
+  .co-paste summary svg { transition: transform var(--co-feedback) var(--co-ease); }
+}
+@media (forced-colors: active) {
+  :is(.co-page,.company-deploy) :is(.co-primary,.co-secondary,.co-icon,.co-upload,.cd-button,.cd-back) {
+    border: 1px solid ButtonText;
+  }
+  :is(.co-page,.company-deploy) :is(button,a,input,textarea,select,summary):focus-visible { outline-color: Highlight; }
+}
