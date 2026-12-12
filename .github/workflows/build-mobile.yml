@@ -1,135 +1,137 @@
-name: Build mobile releases
+name: Verify mobile builds
 
 on:
-  push:
-    branches: [main]
+  pull_request:
+    paths:
+      - '.github/workflows/build-mobile.yml'
+      - 'frontend/**'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: mobile-${{ github.ref }}
+  group: mobile-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   web:
-    runs-on: ubuntu-latest
-    outputs:
-      commit: ${{ github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install and export
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Validate public backend and export the app shell
         working-directory: frontend
         env:
-          # These URLs are embedded in the public client bundle; GitHub Secrets
-          # provide the requested centralized build configuration, not secrecy.
-          NEXT_PUBLIC_BACKEND_URL: ${{ secrets.NEXT_PUBLIC_BACKEND_URL }}
-          NEXT_PUBLIC_BACKEND_CONFIG_URL: ${{ secrets.NEXT_PUBLIC_BACKEND_CONFIG_URL }}
-        run: npm ci && npm run build
+          # This value is compiled into public assets. Never place a token here.
+          # PR builds intentionally require a user to enter their backend URL.
+          NEXT_PUBLIC_BACKEND_URL: ${{ github.event_name == 'workflow_dispatch' && vars.NEXT_PUBLIC_BACKEND_URL || '' }}
+          NEXT_PUBLIC_BACKEND_CONFIG_URL: ''
+        run: |
+          node scripts/check-mobile-backend.mjs
+          node --experimental-strip-types --test scripts/mobile-backend.test.mjs
+          npm ci
+          npm run build
+          test -s out/index.html
       - uses: actions/upload-artifact@v4
         with:
-          name: web-bundle
+          name: reso-web-bundle
           path: frontend/out/
           if-no-files-found: error
+          retention-days: 14
 
   android:
     needs: web
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
       - uses: actions/download-artifact@v4
         with:
-          name: web-bundle
+          name: reso-web-bundle
           path: frontend/out
-      - name: Add Capacitor Android and build APK
+      - name: Generate project and build debug APK
         working-directory: frontend
-        run: npm install && npx cap add android && npx @capacitor/assets generate --android --iconBackgroundColor '#29263a' --splashBackgroundColor '#29263a' && npx cap sync android && cd android && ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: resso-agent-android-apk
-          path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-
-  ios-unsigned:
-    needs: web
-    runs-on: macos-15-intel
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/download-artifact@v4
-        with:
-          name: web-bundle
-          path: frontend/out
-      - name: Add Capacitor iOS and build unsigned app
-        working-directory: frontend
-        run: npm install && npx cap add ios && npx @capacitor/assets generate --ios --iconBackgroundColor '#29263a' --splashBackgroundColor '#29263a' && npx cap sync ios && cd ios/App && xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-      - name: Package unsigned IPA
-        working-directory: frontend/ios/App/build/Build/Products/Release-iphoneos
-        run: mkdir -p Payload && cp -R App.app Payload/App.app && zip -qry "$GITHUB_WORKSPACE/resso-agent-ios-unsigned.ipa" Payload
-      - uses: actions/upload-artifact@v4
-        with:
-          name: resso-agent-ios-unsigned-ipa
-          path: resso-agent-ios-unsigned.ipa
-          if-no-files-found: error
-
-  release:
-    needs: [android, ios-unsigned]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: resso-agent-android-apk
-          path: release
-      - name: Rename APK
-        run: mv release/app-debug.apk release/resso-agent-android.apk
-      - uses: actions/download-artifact@v4
-        with:
-          name: resso-agent-ios-unsigned-ipa
-          path: release
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: mobile-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
-          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | while read -r old_tag; do
-            case "$old_tag" in mobile-*) gh release delete "$old_tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes ;; esac
-          done
-          gh release create "$TAG" release/resso-agent-android.apk release/resso-agent-ios-unsigned.ipa --repo "$GITHUB_REPOSITORY" --title "Reso Agent mobile $TAG" --latest --notes "Automated build for $GITHUB_SHA. The IPA is unsigned; installation requires signing with a valid iOS signing identity."
+          npm ci
+          npx --no-install cap add android
+          npx --no-install capacitor-assets generate --android --iconBackgroundColor '#29263a' --splashBackgroundColor '#29263a'
+          npx --no-install cap sync android
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          cd android
+          ./gradlew --no-daemon --console=plain assembleDebug
+      - name: Verify APK signature and check application ID
+        run: |
+          mkdir mobile-output
+          cp frontend/android/app/build/outputs/apk/debug/app-debug.apk mobile-output/reso-agent-android-debug.apk
+          cd mobile-output
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs reso-agent-android-debug.apk
+          test "$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging reso-agent-android-debug.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = 'com.rriyansh.ressoagent'
+          sha256sum reso-agent-android-debug.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reso-agent-android-debug-apk
+          path: mobile-output/
+          if-no-files-found: error
+          retention-days: 14
 
-  ota:
-    if: github.ref == 'refs/heads/main'
+  ios-simulator:
     needs: web
-    env:
-      CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
-    runs-on: ubuntu-latest
+    runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - uses: actions/download-artifact@v4
         with:
-          name: web-bundle
+          name: reso-web-bundle
           path: frontend/out
-      - name: Publish Capgo production bundle
-        if: ${{ env.CAPGO_TOKEN != '' }}
+      - name: Generate project and build for iOS Simulator
         working-directory: frontend
-        env:
-          CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
-        run: npx @capgo/cli@latest bundle upload com.rriyansh.ressoagent --channel=production --apikey="$CAPGO_TOKEN" --path=out --auto-bump patch --comment "$GITHUB_SHA"
-      - name: Skip OTA without Capgo credentials
-        if: ${{ env.CAPGO_TOKEN == '' }}
-        run: echo "CAPGO_TOKEN is unset; native builds and Release publication will continue, but no OTA bundle was uploaded."
+        run: |
+          npm ci
+          npx --no-install cap add ios
+          npx --no-install capacitor-assets generate --ios --iconBackgroundColor '#29263a' --splashBackgroundColor '#29263a'
+          npx --no-install cap sync ios
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ios-simulator-build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package simulator application with checksum
+        run: |
+          mkdir mobile-output
+          APP=frontend/ios-simulator-build/Build/Products/Debug-iphonesimulator/App.app
+          test -f "$APP/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = com.rriyansh.ressoagent
+          ditto -c -k --keepParent "$APP" mobile-output/reso-agent-ios-simulator-app.zip
+          cd mobile-output
+          shasum -a 256 reso-agent-ios-simulator-app.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reso-agent-ios-simulator-app
+          path: mobile-output/
+          if-no-files-found: error
+          retention-days: 14

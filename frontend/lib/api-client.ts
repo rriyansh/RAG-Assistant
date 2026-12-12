@@ -1,3 +1,5 @@
+import { Capacitor } from "@capacitor/core";
+
 const BUILT_BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL?.trim() || "";
 const BACKEND_CONFIG_URL = process.env.NEXT_PUBLIC_BACKEND_CONFIG_URL?.trim() || "";
 const BACKEND_OVERRIDE_KEY = "reso-backend-override-v1";
@@ -14,6 +16,8 @@ function validBackendUrl(raw: string): string | null {
   try {
     const url = new URL(raw.trim());
     if (!(["https:", "http:"].includes(url.protocol))) return null;
+    if (Capacitor.isNativePlatform() &&
+        (url.protocol !== "https:" || ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].includes(url.hostname))) return null;
     if (url.protocol === "http:" && !["localhost", "127.0.0.1"].includes(url.hostname)) return null;
     if (url.username || url.password || url.search || url.hash) return null;
     const basePath = url.pathname.replace(/\/+$/, "");
@@ -61,7 +65,7 @@ let configCheckedAt = 0;
 let configRequest: Promise<string | null> | undefined;
 
 async function refreshDiscoveredBackend(force = false): Promise<string | null> {
-  const configUrl = BACKEND_CONFIG_URL;
+  const configUrl = Capacitor.isNativePlatform() ? "" : BACKEND_CONFIG_URL;
   if (!configUrl || typeof window === "undefined") return null;
   if (!force && Date.now() - configCheckedAt < CONFIG_REFRESH_MS) {
     try { return localStorage.getItem(BACKEND_DISCOVERED_KEY); } catch { return null; }
@@ -94,7 +98,7 @@ export async function getBackendUrl(): Promise<string> {
   try {
     const override = validBackendUrl(localStorage.getItem(BACKEND_OVERRIDE_KEY) || "");
     if (override) return override;
-    const discovered = validBackendUrl(localStorage.getItem(BACKEND_DISCOVERED_KEY) || "");
+    const discovered = Capacitor.isNativePlatform() ? null : validBackendUrl(localStorage.getItem(BACKEND_DISCOVERED_KEY) || "");
     if (discovered) {
       void refreshDiscoveredBackend();
       return discovered;
@@ -103,14 +107,16 @@ export async function getBackendUrl(): Promise<string> {
   if (BACKEND_CONFIG_URL) void refreshDiscoveredBackend();
   const configured = validBackendUrl(BUILT_BACKEND_URL);
   if (configured) return configured;
-  return "http://127.0.0.1:8000";
+  return Capacitor.isNativePlatform() ? "" : "http://127.0.0.1:8000";
 }
 
 export async function setBackendUrl(raw: string): Promise<string | null> {
   const trimmed = raw.trim();
   if (trimmed) {
     const valid = validBackendUrl(trimmed);
-    if (!valid) throw new Error("Enter an HTTPS tunnel URL, or an HTTP localhost URL for development.");
+    if (!valid) throw new Error(Capacitor.isNativePlatform()
+      ? "Enter a trusted HTTPS backend URL reachable from this device."
+      : "Enter an HTTPS backend URL, or an HTTP localhost URL for development.");
     localStorage.setItem(BACKEND_OVERRIDE_KEY, valid);
     return valid;
   }
@@ -122,7 +128,7 @@ export async function setBackendUrl(raw: string): Promise<string | null> {
 export async function getSavedBackendUrl(): Promise<string> {
   try {
     const override = validBackendUrl(localStorage.getItem(BACKEND_OVERRIDE_KEY) || "");
-    const discovered = validBackendUrl(localStorage.getItem(BACKEND_DISCOVERED_KEY) || "");
+    const discovered = Capacitor.isNativePlatform() ? null : validBackendUrl(localStorage.getItem(BACKEND_DISCOVERED_KEY) || "");
     return override || discovered || await getBackendUrl();
   }
   catch { return getBackendUrl(); }
@@ -148,6 +154,7 @@ export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {})
   headers.set("X-Reso-Session", deviceSession());
   headers.set("X-Reso-Mode", headers.get("X-Reso-Mode") || "agent");
   const origin = await getBackendUrl();
+  if (!origin) throw new Error("Connect a trusted HTTPS backend in Settings → Backend Connection first.");
   const target = `${origin.replace(/\/$/, "")}${backendPath(relative, method)}`;
   // A fetch promise resolves as soon as headers arrive. Aborting a controller
   // in this function's finally block would cancel the unread JSON response.
@@ -160,6 +167,7 @@ export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {})
     cache: init.cache || "no-store",
     mode: "cors",
     credentials: "omit",
+    redirect: Capacitor.isNativePlatform() ? "error" : init.redirect,
   });
 }
 
@@ -177,6 +185,10 @@ function publish(next: BackendState, url: string) {
 export async function checkBackend(): Promise<BackendState> {
   await refreshDiscoveredBackend();
   const url = await getBackendUrl();
+  if (!url) {
+    publish("offline", "");
+    return "offline";
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
   try {
