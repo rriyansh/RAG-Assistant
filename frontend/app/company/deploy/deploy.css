@@ -1,42 +1,55 @@
-.company-deploy {
-  min-height: 100svh; max-width: 56rem; margin-inline: auto; padding: clamp(1rem, 5vw, 3.5rem);
-  color: #1b2333; color-scheme: light;
-}
-.company-deploy header { margin-block: 1.8rem 1.4rem; }
-.company-deploy h1 { margin: .32rem 0 .55rem; font-size: clamp(2.3rem, 6vw, 4.25rem); font-weight: 650; letter-spacing: -.055em; line-height: 1; }
-.company-deploy h2 { display: flex; align-items: center; gap: .55rem; font-weight: 650; font-size: 1.08rem; }
-.company-deploy p { color: #475467; line-height: 1.6; margin-block: .55rem; }
-.cd-kicker { color: #435b96; text-transform: uppercase; font-size: .74rem; font-weight: 650; letter-spacing: .12em; }
+@import "../material.css";
+
+.cd-wrap { max-width: 56rem; margin-inline: auto; padding: clamp(1rem, 5vw, 3.5rem); padding-bottom: max(2.5rem, env(safe-area-inset-bottom)); }
+.company-deploy header { margin-block: clamp(1.4rem,4vw,2.75rem) 1.4rem; }
+.company-deploy h1 { margin: .38rem 0 .65rem; font-size: clamp(2.3rem, 6vw, 4.25rem); font-weight: 680; letter-spacing: -.055em; line-height: 1.02; }
+.company-deploy h2 { display: flex; align-items: center; gap: .55rem; font-weight: 650; font-size: 1.18rem; line-height: 1.3; }
+.company-deploy h2 svg { color: var(--co-accent); flex: none; }
+.company-deploy p { color: var(--co-muted); line-height: 1.58; margin-block: .55rem; overflow-wrap: anywhere; }
+.cd-kicker { color: var(--co-accent); text-transform: uppercase; font-size: .79rem; font-weight: 650; letter-spacing: .1em; }
 .cd-back, .cd-foot { display: flex; align-items: center; gap: .5rem; }
-.cd-back { width: fit-content; color: #304879; font-weight: 550; }
-.cd-card { padding: clamp(1rem, 3vw, 1.5rem); border-radius: 1.4rem; margin-block: 1rem; border: 1px solid #d1d9eb; background: #f8faff; box-shadow: inset 1px 1px white, 0 8px 26px #34446b16; }
-@supports (backdrop-filter: blur(8px)) { .cd-card { background: #f8faffde; backdrop-filter: blur(24px) saturate(170%); } }
-.company-deploy button { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; font-weight:550; min-height:2.5rem; border:1px solid #c2cee7; border-radius:.65rem; padding:.35rem .8rem; color:#243b66; background:#eaf0ff; text-align:center; }
-.company-deploy button:hover:not(:disabled) { background:#dbe8ff; }
-.company-deploy button:disabled { opacity:.55; }
-.company-deploy :is(button,a,input):focus-visible { outline: 2px solid #3e5b9f; outline-offset: 2px; }
-.cd-form,.cd-secret { display:flex; align-items:end; flex-wrap:wrap; gap:.6rem; margin: .85rem 0; }
-.cd-form label,.cd-secret label { flex:1 1 15rem; min-width:0; display:grid; gap:.3rem; font-size:.87rem; }
-.company-deploy input { min-width:0; min-height:2.5rem; border:1px solid #c2cee7; border-radius:.65rem; color:#1b2333; background:#fff; padding:.4rem .6rem; }
-.cd-keylist { list-style:none; padding:0; margin: .65rem 0 0; }
-.cd-keylist li { display:flex; align-items:center; justify-content:space-between; gap:.7rem; padding:.5rem 0; border-top:1px solid #d9e1ef; overflow-wrap:anywhere; }
-.company-deploy pre { max-width:100%; overflow:auto; padding:.7rem; margin-block: .8rem; background:#172132; color:#f2f5ff; border-radius:.75rem; font-size:.82rem; }
-.cd-message { overflow-wrap:anywhere; border-left:3px solid #526eac; padding:.45rem .8rem; background:#eaf0ff; }
-.cd-foot { font-size:.82rem; }
+.cd-back {
+  width: fit-content; min-height: 44px; color: var(--co-accent); font-weight: 650; padding: .45rem .85rem;
+  border: 1px solid var(--co-control); border-radius: 999px; background: var(--co-panel);
+  box-shadow: inset 0 1px 0 var(--co-highlight), 0 .5rem 1.5rem var(--co-shadow);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .cd-back { background: var(--co-glass); -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .cd-back { background: var(--co-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+.cd-card {
+  padding: clamp(1rem, 3vw, 1.5rem); border-radius: clamp(1rem, 3vw, 1.55rem); margin-block: .95rem;
+  border: 1px solid var(--co-border); background: var(--co-panel);
+  box-shadow: inset 0 1px 0 var(--co-highlight), 0 .75rem 2rem var(--co-shadow);
+  min-width: 0;
+}
+.company-deploy .cd-button {
+  display:inline-flex; align-items:center; justify-content:center; gap:.35rem; font-weight:650; min-height:44px;
+  border:1px solid var(--co-control); border-radius:999px; padding:.4rem .84rem; color:var(--co-text);
+  background:var(--co-inner); text-align:center; max-width:100%; font-size:.875rem; line-height:1.35;
+}
+.company-deploy .cd-button:hover:not(:disabled) { background:var(--co-raised); }
+.company-deploy .cd-primary { color:var(--co-ink); background:var(--co-accent); }
+.company-deploy .cd-primary:hover:not(:disabled) { background:var(--co-primary-hover); }
+.company-deploy .cd-button:disabled { color:var(--co-muted); background:var(--co-tile); border-color:var(--co-border); cursor:not-allowed; }
+.cd-form,.cd-secret { display:flex; align-items:end; flex-wrap:wrap; gap:.6rem; margin:.85rem 0; }
+.cd-form label,.cd-secret label { flex:1 1 15rem; min-width:0; display:grid; gap:.3rem; font-size:.875rem; font-weight:600; }
+.company-deploy :is(input,select,textarea) {
+  min-width:0; min-height:44px; border:1px solid var(--co-control); border-radius:.75rem;
+  color:var(--co-text); background:var(--co-inner); padding:.44rem .7rem; font-size:1rem; line-height:1.35;
+}
+.company-deploy textarea { resize: vertical; }
+.cd-keylist { list-style:none; padding:0; margin:.65rem 0 0; }
+.cd-keylist li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; padding:.5rem 0; border-top:1px solid var(--co-border); overflow-wrap:anywhere; }
+.cd-keylist li span { min-width:0; }
+.company-deploy pre { max-width:100%; overflow:auto; padding:.8rem; margin-block:.8rem; background:#172132; color:#f2f5ff; border-radius:.75rem; font-size:.84rem; line-height:1.6; }
+.company-deploy .cd-message { overflow-wrap:anywhere; border-inline-start:3px solid var(--co-focus); padding:.5rem .8rem; background:var(--co-tile); color:var(--co-text); }
+.company-deploy .cd-message[role="alert"] { border-inline-start-color:var(--co-danger); }
+.cd-foot { font-size:.875rem; }
 .cd-foot svg { flex-shrink:0; }
-html:not([data-theme="light"]) .company-deploy { color:#ecf2ff; color-scheme:dark; }
-html:not([data-theme="light"]) .company-deploy p { color:#b6c2d8; }
-html:not([data-theme="light"]) :is(.cd-kicker,.cd-back) { color:#b5c8f9; }
-html:not([data-theme="light"]) .cd-card { color:#ecf2ff; background:#17202f; border-color:#374762; box-shadow:inset 1px 1px #ffffff18, 0 8px 30px #0000004d; }
-@supports (backdrop-filter: blur(8px)) { html:not([data-theme="light"]) .cd-card { background:#17202fe0; } }
-html:not([data-theme="light"]) :is(.company-deploy input,.company-deploy button) { color:#eef3ff; background:#253552; border-color:#4e6389; }
-html:not([data-theme="light"]) .company-deploy button:hover:not(:disabled) { background:#34496c; }
-html:not([data-theme="light"]) .cd-keylist li { border-top-color:#354868; }
-html:not([data-theme="light"]) .cd-message { background:#253552; }
-@media (prefers-reduced-transparency: reduce) { html:not([data-theme="light"]) .cd-card { background:#17202f; backdrop-filter:none; } html[data-theme="light"] .cd-card { background:#f8faff; backdrop-filter:none; } }
 .cd-profile { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:.75rem; }
-.cd-profile label { display:grid; align-content:start; gap:.3rem; min-width:0; font-size:.87rem; }
+.cd-profile label { display:grid; align-content:start; gap:.3rem; min-width:0; font-size:.875rem; font-weight:600; }
 .cd-wide { grid-column:1 / -1; }
-.cd-profile :is(select,textarea) { min-height:2.5rem; min-width:0; padding:.45rem .6rem; border:1px solid #c2cee7; border-radius:.65rem; background:#fff; color:#1b2333; }
-.cd-profile :is(select,textarea):focus-visible { outline:2px solid #3e5b9f; outline-offset:2px; }
-html:not([data-theme="light"]) .cd-profile :is(select,textarea) { background:#253552; color:#eef3ff; border-color:#4e6389; }
+.cd-secret { background:var(--co-tile); padding:.75rem; border-radius:.9rem; }

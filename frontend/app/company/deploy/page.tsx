@@ -160,7 +160,7 @@ function WorkspaceAccess({ id }: { id: string }) {
   ].join("\n") : "";
 
   return (
-    <main className="company-deploy">
+    <main className="company-deploy"><div className="cd-wrap">
       <Link href="/company" className="cd-back"><ArrowLeft size={16} aria-hidden /> Company workspace</Link>
       <header><span className="cd-kicker">Workspace deployment</span><h1>API access</h1>
         <p>{workspace ? `Ask ${workspace.name} from your own server with an isolated, read-only workspace key.`
@@ -168,7 +168,7 @@ function WorkspaceAccess({ id }: { id: string }) {
       {!loaded && <p role="status">Checking workspace ownership…</p>}
       {issue && <p role="alert" className="cd-message">{issue}</p>}
       {notice && <p role="status" className="cd-message">{notice}</p>}
-      {workspace && <>
+      {workspace && <div className="cd-ready">
         {preferences && <section aria-labelledby="cd-profile" className="cd-card">
           <h2 id="cd-profile">Workspace preferences</h2>
           <p>Set a display accent and answer style. Keep secrets out of these fields: the configured model receives writing preferences, but grounding, citations, and access rules take priority.</p>
@@ -182,7 +182,7 @@ function WorkspaceAccess({ id }: { id: string }) {
               value={preferences.accent || ""} onChange={event => setPreferences({...preferences, accent:event.target.value || null})} /></label>
             <label className="cd-wide">Writing instructions<textarea maxLength={1200} rows={3} value={preferences.instructions}
               onChange={event => setPreferences({...preferences, instructions:event.target.value})} placeholder="e.g. Lead with the answer and keep policy details in a short list." /></label>
-            <div><button disabled={busy}>Save preferences</button></div>
+            <div><button className="cd-button" disabled={busy}>Save preferences</button></div>
           </form>
         </section>}
         <section aria-labelledby="cd-keys" className="cd-card">
@@ -190,16 +190,16 @@ function WorkspaceAccess({ id }: { id: string }) {
           <p>Keys grant access to answers from this workspace only. Store them in a server secret, never in a public widget, URL, or browser bundle.</p>
           <form className="cd-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void run("create"); }}>
             <label>Key label<input placeholder="e.g. Internal helpdesk" value={label} onChange={e => setLabel(e.target.value)} maxLength={80} required /></label>
-            <button disabled={busy || !label.trim()}>Create API key</button>
+            <button className="cd-button cd-primary" disabled={busy || !label.trim()}>Create API key</button>
           </form>
           {newKey && <div className="cd-secret">
             <label>New key (shown once)<input type="text" value={newKey} readOnly autoComplete="off" spellCheck={false} /></label>
-            <button type="button" onClick={() => void copy(newKey, "One-time key copied.")}><Copy size={16} aria-hidden /> Copy key</button>
-            <button type="button" onClick={() => setNewKey("")}>Hide key</button>
+            <button className="cd-button" type="button" onClick={() => void copy(newKey, "One-time key copied.")}><Copy size={16} aria-hidden /> Copy key</button>
+            <button className="cd-button" type="button" onClick={() => setNewKey("")}>Hide key</button>
           </div>}
           {keys.filter(item => !item.revoked_at).length ? <ul className="cd-keylist">
             {keys.filter(item => !item.revoked_at).map(item => <li key={item.id}><span>{item.name}</span>
-              <button disabled={busy} type="button" onClick={() => {
+              <button className="cd-button" disabled={busy} type="button" onClick={() => {
                 if (window.confirm(`Revoke “${item.name}”? Services using it will stop working.`)) void run("revoke", item.id);
               }}>Revoke</button></li>)}
           </ul> : <p>No active keys yet.</p>}
@@ -208,11 +208,11 @@ function WorkspaceAccess({ id }: { id: string }) {
           <h2 id="cd-example"><Terminal size={19} aria-hidden /> Test from your server</h2>
           <p>Set <code>RAG_WORKSPACE_API_KEY</code> in your server’s environment, then run this command. It deliberately does not contain your secret.</p>
           <pre><code>{example}</code></pre>
-          <button type="button" onClick={() => void copy(example, "Example copied.")}><Copy size={16} aria-hidden /> Copy command</button>
+          <button className="cd-button" type="button" onClick={() => void copy(example, "Example copied.")}><Copy size={16} aria-hidden /> Copy command</button>
         </section>
         <p className="cd-foot"><ShieldCheck size={16} aria-hidden /> A public chat UI should call an authenticated, rate-limited backend you control. This page does not publish a widget or a public knowledge base.</p>
-      </>}
-    </main>
+      </div>}
+    </div></main>
   );
 }
 
@@ -222,5 +222,5 @@ function AccessRoute() {
 }
 
 export default function DeployWorkspacePage() {
-  return <Suspense fallback={<main className="company-deploy">Opening API access…</main>}><AccessRoute /></Suspense>;
+  return <Suspense fallback={<main className="company-deploy"><div className="cd-wrap" role="status">Opening API access…</div></main>}><AccessRoute /></Suspense>;
 }
