@@ -6,6 +6,28 @@ Reso Agent is a retrieval-augmented generation (RAG) workspace for asking questi
 
 Reso Agent pairs a Next.js chat workspace with a Python API. Use **Chat** to talk to your chosen model, or switch to **Agent** when a task needs a tool. For example, you can ask for a summary of an indexed PDF, open the cited page to check the answer, then ask the agent to prepare a GitHub change.
 
+## Retrieval workflow
+
+![Reso Agent architecture: PDF input, Chroma index, retrieved evidence, and source-linked chat](docs/architecture.svg)
+
+The diagram is an architecture illustration. The image above is the project's branding artwork; the [portfolio case study](https://iamreyansh.online/projects/resoagent) offers a project walkthrough.
+
+```mermaid
+flowchart LR
+  A["PDF text and page metadata"] --> B["Chunk and embed"]
+  B --> C["Chroma index"]
+  Q["Document question"] --> D["Retrieve relevant chunks"]
+  C --> D
+  D --> E["Configured answer model"]
+  E --> F["Answer and source references in Next.js"]
+```
+
+1. **Prepare:** index a small PDF you can share with your configured model providers. Keep page metadata so you can verify retrieval afterwards.
+2. **Ask:** use a question whose answer is known and check the returned references against the original pages.
+3. **Verify:** test a question the sample does not cover. Treat the reply as unverified if the cited excerpts do not answer it. If you use a hosted provider, check its data handling before indexing documents or sending excerpts.
+
+[CI workflow](.github/workflows/ci.yml) runs backend tests and checks the frontend build. The project walkthrough is not evidence that a hosted model or company deployment is configured for your instance.
+
 ## What can you use Reso Agent for?
 
 - **Ask questions across multiple PDFs with source citations.** Index policy manuals, documentation or reference material. Ask a natural-language question and check the cited page before relying on the answer.
