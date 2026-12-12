@@ -43,6 +43,13 @@ CREATE TABLE IF NOT EXISTS company_chunk_pages (
     PRIMARY KEY (document_id, position),
     FOREIGN KEY (document_id, position) REFERENCES company_chunks(document_id, position) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS company_assistant_settings (
+    company_id TEXT PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+    accent TEXT,
+    tone TEXT NOT NULL CHECK (tone IN ('balanced', 'concise', 'professional', 'friendly')),
+    persona TEXT NOT NULL,
+    instructions TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS company_api_keys (
     id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
     name TEXT NOT NULL, secret_hash TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL
@@ -290,3 +297,33 @@ def _authorize_key(db, company_id: str, secret_hash: str) -> None:
 def require_api_key(company_id: str, secret_hash: str) -> None:
     with database() as db:
         _authorize_key(db, _company_id(company_id), secret_hash)
+
+
+_DEFAULT_SETTINGS = {"accent": None, "tone": "balanced", "persona": "", "instructions": ""}
+
+
+def get_settings(company_id: str, subject: str, *, secret_hash: str | None = None) -> dict:
+    cid = _company_id(company_id)
+    with database() as db:
+        if secret_hash is None:
+            _membership(db, cid, subject)
+        else:
+            _authorize_key(db, cid, secret_hash)
+        row = db.execute(
+            "SELECT accent, tone, persona, instructions FROM company_assistant_settings WHERE company_id = ?", (cid,)
+        ).fetchone()
+        return dict(row) if row else dict(_DEFAULT_SETTINGS)
+
+
+def put_settings(company_id: str, subject: str, settings: dict) -> dict:
+    cid = _company_id(company_id)
+    with database(write=True) as db:
+        _membership(db, cid, subject, owner_only=True)
+        db.execute(
+            """INSERT INTO company_assistant_settings (company_id, accent, tone, persona, instructions)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT (company_id) DO UPDATE SET accent=excluded.accent, tone=excluded.tone,
+               persona=excluded.persona, instructions=excluded.instructions""",
+            (cid, settings["accent"], settings["tone"], settings["persona"], settings["instructions"]),
+        )
+    return settings
