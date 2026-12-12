@@ -192,19 +192,42 @@ def _split(text: str) -> list[str]:
         raise HTTPException(422, "This document has no readable text")
     if len(text) > MAX_TEXT:
         raise HTTPException(413, "Extracted text exceeds the document limit")
-    return [part for start in range(0, len(text), 1250) if (part := text[start : start + 1450].strip())]
+    chunks = []
+    start = 0
+    while start < len(text):
+        end = min(start + 1450, len(text))
+        if end < len(text):
+            floor = start + 900
+            paragraph = text.rfind("\n\n", floor, end)
+            sentence = max(text.rfind(mark, floor, end) for mark in (". ", "? ", "! ", "। "))
+            word = text.rfind(" ", floor, end)
+            if paragraph >= floor:
+                end = paragraph + 2
+            elif sentence >= floor:
+                end = sentence + 2
+            elif word >= floor:
+                end = word + 1
+        if part := text[start:end].strip():
+            chunks.append(part)
+        if end == len(text):
+            break
+        start = max(start + 1, end - 180)
+    return chunks
 
 
 def _decode_document(title: str, content: bytes) -> list[tuple[str, int | None]]:
     suffix = Path(title).suffix.lower()
-    if suffix == ".pdf":
-        if not content.startswith(b"%PDF-"):
-            raise HTTPException(422, "The file is not a valid PDF")
+    if suffix in {".pdf", ".docx"}:
+        name = suffix[1:].upper()
+        marker = b"%PDF-" if suffix == ".pdf" else b"PK\x03\x04"
+        if not content.startswith(marker):
+            raise HTTPException(422, f"The file is not a valid {name}")
         if os.name != "posix":
-            raise HTTPException(503, "PDF parsing requires a POSIX backend")
+            raise HTTPException(503, f"{name} parsing requires a POSIX backend")
+        args = ["docx"] if suffix == ".docx" else []
         try:
             result = subprocess.run(
-                [sys.executable, str(Path(__file__).with_name("company_parser.py").resolve())],
+                [sys.executable, str(Path(__file__).with_name("company_parser.py").resolve()), *args],
                 input=content,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -215,14 +238,14 @@ def _decode_document(title: str, content: bytes) -> list[tuple[str, int | None]]
             )
             pages = json.loads(result.stdout)
         except (OSError, subprocess.SubprocessError, UnicodeError, ValueError) as exc:
-            raise HTTPException(422, "PDF could not be read within the safety limits") from exc
-        chunks = [(body, number) for number, content in enumerate(pages, 1)
+            raise HTTPException(422, f"{name} could not be read within the safety limits") from exc
+        chunks = [(body, number if suffix == ".pdf" else None) for number, content in enumerate(pages, 1)
                   if content.replace("\x00", "").strip() for body in _split(content)]
         if not chunks:
             raise HTTPException(422, "This document has no readable text")
         return chunks
     if suffix not in {".txt", ".md", ".markdown", ".csv", ".json"}:
-        raise HTTPException(415, "Upload a PDF, TXT, Markdown, CSV, or JSON file")
+        raise HTTPException(415, "Upload a PDF, DOCX, TXT, Markdown, CSV, or JSON file")
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError as exc:

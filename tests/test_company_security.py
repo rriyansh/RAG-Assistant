@@ -148,7 +148,7 @@ def test_only_members_can_retrieve_and_only_owners_can_mutate(company_client):
 def test_upload_and_provider_limits_fail_closed(company_client, monkeypatch):
     client, _, _ = company_client
     company, _ = create(client, "alpha", "Validation")
-    assert upload(client, company, "alpha", "file.docx", b"test").status_code == 415
+    assert upload(client, company, "alpha", "file.zip", b"test").status_code == 415
     assert upload(client, company, "alpha", "file.pdf", b"fake").status_code == 422
     assert upload(client, company, "alpha", "file.txt", b"\x00bad").status_code == 422
     assert upload(client, company, "alpha", "large.txt", b"x" * 2_000_001).status_code == 413
@@ -357,3 +357,23 @@ def test_assistant_settings_are_scoped_and_preferences_are_untrusted(company_cli
     rejected = client.post(first + "/ask", headers=auth("member"), json={"question": "relocation"})
     assert rejected.status_code == 200 and rejected.json()["sources"] == []
     assert "Invented claim" not in rejected.json()["answer"]
+
+
+def test_company_docx_parses_bounded_text_without_page_number(company_client):
+    import io
+    from zipfile import ZipFile
+
+    client, requests, _ = company_client
+    company, _ = create(client, "alpha", "Document Office")
+    stream = io.BytesIO()
+    with ZipFile(stream, "w") as archive:
+        archive.writestr("word/document.xml", """<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Printed badges expire every 90 days.</w:t></w:r></w:p></w:body></w:document>""")
+    response = upload(client, company, "alpha", "policy.docx", stream.getvalue())
+    assert response.status_code == 201, response.text
+    assert response.json()["title"] == "policy.docx"
+    answer = client.post(company + "/ask", json={"question": "When do printed badges expire?"}, headers=auth("alpha"))
+    assert answer.status_code == 200
+    assert answer.json()["sources"][0]["title"] == "policy.docx"
+    assert "page" not in answer.json()["sources"][0]
+    assert "Printed badges expire every 90 days" in str(requests[-1].content)
+    assert upload(client, company, "alpha", "not-a-doc.docx", b"not a document").status_code == 422
