@@ -25,11 +25,28 @@ Company workspaces live at `/company/`. Create a company, upload its documents, 
 ## 2. Build an assistant
 
 1. Confirm your email and sign in. Create a company workspace.
-2. Upload text, Markdown, CSV or text-based PDF files, up to 2 MB each. The service indexes extracted text, not the original binaries. Check the workspace name before uploading.
-3. Ask a document question and check the cited document names. There is no public-search fallback or tool execution in the company API. An initial company is private to its owner.
+2. Upload approved TXT, Markdown, CSV, JSON (objects or arrays), DOCX, or text-based PDF files, up to 2 MB each. The service indexes extracted text, not the original binaries or scanned-page OCR. Owners can also paste source text and optionally attach an HTTPS reference URL. The API stores that URL for citations; it does not crawl or fetch it. Check which workspace is selected before uploading.
+3. Ask a document question and open its cited source, including page numbers when available. The progress stream reports retrieval and generation, then returns the final answer only after checking access again. There is no public-search fallback or tool execution. New workspaces are private to their owner.
 4. To share a company, verify the teammate’s identity through your organization, ask for their Reso account ID, and have the owner add that exact ID in **Team access**. No email is sent. Members can ask questions and see document titles; they cannot upload, delete, or manage team access. All members see the same company corpus, so keep different access groups in separate workspaces.
 5. An owner can delete a company workspace, removing active indexed documents and team access. Verify the selected workspace before deleting it.
 6. Test with two approved accounts: a non-member must not see a workspace or use its known URL, a member must not change owner-controlled settings, and a removed member must lose access on the next request.
+
+## 3. Set answer style and connect a service
+
+Open the company workspace as its owner and choose **Deploy / API access**. Set an optional accent, tone, persona or writing instructions. Keep credentials and sensitive details out of these fields: the configured model receives the style hints, and grounding, citations and access still take priority. The accent is display-only.
+
+To call the assistant from a service, create a workspace key, copy it from the one-time display, and save it in your service's secret manager as `RAG_WORKSPACE_API_KEY`. Use the generated command with the exact company API endpoint. It has this form:
+
+```sh
+curl --fail-with-body --request POST "$RAG_COMPANY_ORIGIN/v1/companies/$RAG_WORKSPACE_ID/external/ask" \
+  --header "Authorization: Bearer $RAG_WORKSPACE_API_KEY" \
+  --header "Content-Type: application/json" \
+  --data '{"question":"What does the handbook say about onboarding?"}'
+```
+
+The key allows only document-backed questions for that workspace. It cannot change settings, ingest documents, add people or access another company. Issue a different key for each integration, rotate it through your secret manager, and revoke it in the owner UI when no longer needed. Do not add it to a URL, browser bundle, client-side snippet or log. A customer-facing chat widget must call **your** authenticated, rate-limited server, which can use the workspace key without exposing it to the user. Nothing here publishes an unauthenticated widget.
+
+For local answering, run a supported model in Ollama on the same machine as the API, set the provider base to `http://127.0.0.1:11434/v1`, and set the exact installed model. The company API can call an approved OpenAI-compatible provider over HTTPS when configured by the operator, but do not route real company material to an unapproved service. Test the answer and citations with a synthetic document before inviting a team.
 
 ## Security and rollout limits
 
